@@ -36,7 +36,8 @@ export function layout(p, shop) {
       <p class="muted small" style="margin:0">With a PIN set, voiding an order, changing the menu and changing these shop details ask for it.</p>
       <div class="row"><span class="spacer"></span><button class="btn primary" data-save-shop>Save shop details</button></div></div></section>
 
-    <section class="panel"><h2>Online orders</h2><p>Customers scan the order QR, choose on their phone, give their name and tap Send order. It shows up under the order ticket on the POS, where you take payment. Their phone shows the order's status.</p>
+    <section class="panel"><h2>Online orders</h2><p>Customers scan the order QR code in the shop, choose on their phone, give their name and tap Send order. It shows up under the order ticket on the POS, where you take payment. Their phone shows the order's status.</p>
+      <p class="muted small">Each scan lets a phone order for 30 minutes, then it has to scan again. A phone that sends 10 orders within 30 minutes is blocked as spam for a day and its unpaid orders are removed (you can put them back in Online orders). Print the QR code from here; if a photo of it gets shared outside the shop, make a new one.</p>
       <div class="row"><button class="btn" data-online-qr>Show and print the order QR code</button></div></section>
 
     <section class="panel"><h2>Install as an app</h2><div data-install></div></section>

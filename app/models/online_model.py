@@ -1,8 +1,17 @@
 """Model: online orders, the ones customers send from their own phones (the /order page).
 
-A customer chooses items, gives a name, and taps Send order.
+A customer scans the order QR code in the shop, chooses items, gives a name, and taps Send order.
 The order waits here until a cashier opens it on the POS and takes payment; the sale is
 then saved like any other (orders table) and this row is marked paid.
+
+Against pranks and spam:
+  - The QR code holds a secret key. Scanning it lets that phone order for 30 minutes (a "session");
+    after that the page asks to scan again. The shop can change the key (old printed codes stop working).
+  - A phone that sends 10 orders within 30 minutes is spam: all its unpaid orders are removed
+    (status 'spam') and the phone is blocked for 24 hours. The POS shows them in their own section,
+    where staff can put them back if it was a mistake.
+  - One internet address can only scan and order so often, prices always come from the database,
+    and the shop can cancel any order or close phone orders.
 """
 import base64
 import datetime
@@ -17,9 +26,22 @@ from . import settings_model
 
 MAX_LINES = 30        # different items in one order
 MAX_QTY = 20          # of one item
-SHOW_HOURS = 12       # the POS lists waiting orders from the last 12 hours
+LATE_MINUTES = 7      # after this the POS moves a waiting order to "Waiting a long time"
+EXPIRE_MINUTES = 20   # after this an order nobody opened is removed (the customer's phone says so)
+MAX_NOTE = 300        # characters in the customer's message
 KEEP_DAYS = 30        # online orders older than this are deleted (the sales themselves stay)
 BUSY_LIMIT = 60       # waiting orders in the last hour before new ones are refused
+
+SESSION_MINUTES = 30      # one scan of the QR code lets the phone order for this long
+SPAM_ORDERS = 10          # this many orders from one phone...
+SPAM_MINUTES = 30         # ...within this many minutes is spam: its unpaid orders are removed and the phone is blocked
+BLOCK_HOURS = 24          # how long a phone stays blocked
+SCANS_PER_ADDRESS = 60    # QR scans from one internet address in 10 minutes (shop Wi-Fi puts many phones behind one address)
+ORDERS_PER_ADDRESS = 30   # orders from one internet address in 10 minutes
+KEY_LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789'  # no 0/o, 1/l/i look-alikes
+
+BLOCKED_TEXT = ('Too many orders were sent from this phone in a short time, so they were removed and ordering is paused '
+                'on this phone. Please order at the counter.')
 
 
 class Refused(Exception):
@@ -33,6 +55,150 @@ class Refused(Exception):
 def _iso_hours_ago(hours):
     t = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours)
     return t.strftime('%Y-%m-%dT%H:%M:%S.000Z')
+
+
+def _iso_minutes_from_now(minutes):
+    t = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=minutes)
+    return t.strftime('%Y-%m-%dT%H:%M:%S.000Z')
+
+
+def _age_seconds(iso):
+    try:
+        then = datetime.datetime.strptime(iso, '%Y-%m-%dT%H:%M:%S.%fZ').replace(tzinfo=datetime.timezone.utc)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, round((datetime.datetime.now(datetime.timezone.utc) - then).total_seconds()))
+
+
+def expire_old(db):
+    """Orders left waiting 20 minutes are removed from the list. One the cashier has open on a ticket stays."""
+    db.run("UPDATE online_orders SET status = 'expired', updated_at = ? WHERE status = 'waiting' AND opened_by IS NULL AND created_at < ?",
+           now_iso(), _iso_hours_ago(EXPIRE_MINUTES / 60))
+
+
+# ---------- the QR code key and the 30-minute sessions ----------
+
+def order_key(db):
+    """The secret in the order QR code (made the first time it is needed)."""
+    key = settings_model.get(db, 'order_key')
+    if not key:
+        key = new_order_key(db)
+    return key
+
+
+def new_order_key(db):
+    """A new QR code: printed copies of the old one stop working."""
+    key = ''.join(secrets.choice(KEY_LETTERS) for _ in range(10))
+    settings_model.put(db, 'order_key', key)
+    return key
+
+
+def _ip_hash(ip):
+    return hashlib.sha256(('debulgado-pos:' + str(ip or '?')).encode()).hexdigest()[:16]
+
+
+def valid_customer_id(value):
+    value = str(value or '')
+    return value if re.fullmatch(r'[0-9a-f]{32}', value) else None
+
+
+def start_session(db, key, customer_id, ip):
+    """A phone scanned the order QR code. It may order for SESSION_MINUTES.
+    customer_id: the phone's id from its cookie (a new one is made if it has none)."""
+    key = str(key or '').strip().lower()
+    if not re.fullmatch(r'[a-z0-9]{4,40}', key) or not secrets.compare_digest(key, order_key(db)):
+        raise Refused('This QR code no longer works. Scan the QR code in the shop to order.', 403, need_scan=True)
+    ip_hash = _ip_hash(ip)
+    scans = db.one('SELECT COUNT(*) AS n FROM online_sessions WHERE ip_hash = ? AND created_at >= ?', ip_hash, _iso_hours_ago(1 / 6))['n']
+    if scans >= SCANS_PER_ADDRESS:
+        raise Refused('Too many scans from this connection. Wait a few minutes, or order at the counter.', 429)
+    customer_id = valid_customer_id(customer_id) or secrets.token_hex(16)
+    if is_blocked(db, customer_id):
+        raise Refused(BLOCKED_TEXT, 403, blocked=True)
+    db.run('DELETE FROM online_sessions WHERE expires_at < ?', _iso_hours_ago(24))
+    session_id, now = secrets.token_hex(16), now_iso()
+    db.run('INSERT INTO online_sessions (id, customer_id, ip_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
+           session_id, customer_id, ip_hash, now, _iso_minutes_from_now(SESSION_MINUTES))
+    return {'session': session_id, 'expires_in': SESSION_MINUTES * 60, 'customer_id': customer_id}
+
+
+def live_session(db, session_id):
+    """The session if it exists and its 30 minutes are not over, else None."""
+    row = db.one('SELECT * FROM online_sessions WHERE id = ?', text(session_id, 40) or '')
+    return row if row and row['expires_at'] > now_iso() else None
+
+
+def _session_for_order(db, session_id):
+    row = db.one('SELECT * FROM online_sessions WHERE id = ?', text(session_id, 40) or '')
+    if not row:
+        raise Refused('Scan the QR code in the shop to order.', 401, need_scan=True)
+    if row['expires_at'] <= now_iso():
+        raise Refused(f'Your {SESSION_MINUTES} minutes to order are up. Scan the QR code again to order.', 401, session_expired=True)
+    return row
+
+
+# ---------- spam: too many orders from one phone ----------
+
+def _block_row(db, customer_id):
+    row = db.one('SELECT * FROM online_blocks WHERE customer_id = ?', customer_id)
+    return row if row and row['blocked_until'] > now_iso() else None
+
+
+def is_blocked(db, customer_id):
+    row = _block_row(db, customer_id)
+    return bool(row) and row['status'] in ('blocked', 'dismissed')
+
+
+def _is_trusted(db, customer_id):
+    """Staff said this phone's orders were not spam: it isn't blocked again for a while."""
+    row = _block_row(db, customer_id)
+    return bool(row) and row['status'] == 'restored'
+
+
+def _block(db, customer_id):
+    """Remove all of the phone's unpaid orders (they move to the spam section on the POS) and block it."""
+    now = now_iso()
+    removed = db.execute("UPDATE online_orders SET status = 'spam', opened_by = NULL, opened_by_name = NULL, updated_at = ? "
+                         "WHERE customer_id = ? AND status = 'waiting'", (now, customer_id)).rowcount
+    until = _iso_minutes_from_now(BLOCK_HOURS * 60)
+    if db.one('SELECT customer_id FROM online_blocks WHERE customer_id = ?', customer_id):
+        db.run("UPDATE online_blocks SET order_count = ?, status = 'blocked', blocked_at = ?, blocked_until = ?, updated_at = ? WHERE customer_id = ?",
+               removed, now, until, now, customer_id)
+    else:
+        db.run("INSERT INTO online_blocks (customer_id, order_count, status, blocked_at, blocked_until, updated_at) VALUES (?, ?, 'blocked', ?, ?, ?)",
+               customer_id, removed, now, until, now)
+
+
+def spam_list(db):
+    """Phones blocked in the last day that staff haven't dismissed, with the orders that were removed."""
+    out = []
+    for b in db.all("SELECT * FROM online_blocks WHERE status = 'blocked' AND blocked_at >= ? ORDER BY blocked_at DESC", _iso_hours_ago(BLOCK_HOURS))[:20]:
+        rows = db.all("SELECT * FROM online_orders WHERE customer_id = ? AND status = 'spam' AND updated_at >= ? ORDER BY created_at",
+                      b['customer_id'], b['blocked_at'])
+        names = list(dict.fromkeys(r['customer_name'] for r in rows))
+        out.append({'id': b['customer_id'], 'label': b['customer_id'][:6].upper(), 'count': len(rows), 'names': names[:8],
+                    'total': sum(to_centavos(r['total']) for r in rows), 'blocked_at': b['blocked_at'], 'blocked_until': b['blocked_until'],
+                    'first_at': rows[0]['created_at'] if rows else b['blocked_at'], 'orders': [_pos_view(r) for r in rows[:40]]})
+    return out
+
+
+def restore(db, customer_id):
+    """Not spam after all: the orders go back in the list and the phone may order again."""
+    with db.transaction():
+        b = db.one('SELECT * FROM online_blocks WHERE customer_id = ?' + db.for_update, text(customer_id, 40) or '')
+        if not b or b['status'] not in ('blocked', 'dismissed'):
+            raise Refused('That phone is not blocked any more.', 404, gone=True)
+        now = now_iso()
+        db.run("UPDATE online_orders SET status = 'waiting', updated_at = ? WHERE customer_id = ? AND status = 'spam' AND updated_at >= ?",
+               now, b['customer_id'], b['blocked_at'])
+        db.run("UPDATE online_blocks SET status = 'restored', blocked_until = ?, updated_at = ? WHERE customer_id = ?",
+               _iso_minutes_from_now(BLOCK_HOURS * 60), now, b['customer_id'])
+
+
+def dismiss(db, customer_id):
+    """Hide a spam entry on the POS. The phone stays blocked until its time is up."""
+    db.run("UPDATE online_blocks SET status = 'dismissed', updated_at = ? WHERE customer_id = ? AND status = 'blocked'",
+           now_iso(), text(customer_id, 40) or '')
 
 
 # ---------- settings: open / closed ----------
@@ -152,28 +318,48 @@ def create(db, body):
     if existing:  # the phone sent it again (for example after a dropped connection)
         return customer_view(existing, with_secret=True)
 
+    session = _session_for_order(db, body.get('session'))  # scanned the QR code in the last 30 minutes
+    customer_id = session['customer_id']
+    if is_blocked(db, customer_id):
+        raise Refused(BLOCKED_TEXT, 403, blocked=True)
     if not is_open(db):
         raise Refused('The shop is not taking phone orders right now. Please order at the counter.', 403, closed=True)
     name = re.sub(r'\s+', ' ', str(body.get('name') or '')).strip()[:40]
+    note = re.sub(r'[ \t]+', ' ', re.sub(r'\n{3,}', '\n\n', str(body.get('note') or '').replace('\r', ''))).strip()[:MAX_NOTE] or None
     if not name:
         raise Refused('Enter your name, so the cashier knows whose order it is.', 400, need_name=True)
     items = _priced_items(db, body.get('items'))
     busy = db.one("SELECT COUNT(*) AS n FROM online_orders WHERE status = 'waiting' AND created_at >= ?", _iso_hours_ago(1))['n']
     if busy >= BUSY_LIMIT:
         raise Refused('The shop has a lot of orders waiting. Please order at the counter.', 429)
+    from_address = db.one('SELECT COUNT(*) AS n FROM online_orders o JOIN online_sessions s ON s.id = o.session_id '
+                          'WHERE s.ip_hash = ? AND o.created_at >= ?', session['ip_hash'], _iso_hours_ago(1 / 6))['n']
+    if from_address >= ORDERS_PER_ADDRESS:
+        raise Refused('Too many orders from this connection. Wait a few minutes or order at the counter.', 429)
 
     now = now_iso()
     db.run('DELETE FROM online_orders WHERE created_at < ?', _iso_hours_ago(24 * KEEP_DAYS))
+    db.run('DELETE FROM online_blocks WHERE blocked_until < ?', _iso_hours_ago(24 * KEEP_DAYS))
+    spam = False
+    with db.transaction():
+        db.run('INSERT INTO online_orders (id, secret, customer_name, note, service, items, item_count, total, status, customer_id, session_id, '
+               "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?)",
+               order_id, secrets.token_hex(16), name, note, 'take-out' if body.get('service') == 'take-out' else 'dine-in',
+               json.dumps(items, ensure_ascii=False), sum(i['qty'] for i in items), to_pesos(sum(i['line_total'] for i in items)),
+               customer_id, session['id'], now, now)
+        recent = db.one('SELECT COUNT(*) AS n FROM online_orders WHERE customer_id = ? AND created_at >= ?',
+                        customer_id, _iso_hours_ago(SPAM_MINUTES / 60))['n']
+        if recent >= SPAM_ORDERS and not _is_trusted(db, customer_id):
+            _block(db, customer_id)
+            spam = True
+    if spam:
+        raise Refused(BLOCKED_TEXT, 403, blocked=True)
     touch_activity(db)  # more orders often follow (a group ordering one by one)
-    db.run('INSERT INTO online_orders (id, secret, customer_name, service, items, item_count, total, status, created_at, updated_at) '
-           "VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)",
-           order_id, secrets.token_hex(16), name, 'take-out' if body.get('service') == 'take-out' else 'dine-in',
-           json.dumps(items, ensure_ascii=False), sum(i['qty'] for i in items), to_pesos(sum(i['line_total'] for i in items)), now, now)
     return customer_view(db.one('SELECT * FROM online_orders WHERE id = ?', order_id), with_secret=True)
 
 
 def customer_view(row, with_secret=False, receipt_no=None):
-    view = {'id': row['id'], 'name': row['customer_name'], 'service': row['service'], 'items': json.loads(row['items']),
+    view = {'id': row['id'], 'name': row['customer_name'], 'note': row.get('note'), 'service': row['service'], 'items': json.loads(row['items']),
             'item_count': row['item_count'], 'total': to_centavos(row['total']), 'status': row['status'],
             'at_counter': bool(row.get('opened_by')) and row['status'] == 'waiting',
             'receipt_no': receipt_no, 'created_at': row['created_at']}
@@ -183,6 +369,7 @@ def customer_view(row, with_secret=False, receipt_no=None):
 
 
 def status_for_customer(db, order_id, secret):
+    expire_old(db)
     row = db.one('SELECT * FROM online_orders WHERE id = ?', text(order_id, 64))
     if not row or not secrets.compare_digest(str(secret or ''), row['secret']):
         return None
@@ -193,14 +380,15 @@ def status_for_customer(db, order_id, secret):
 # ---------- what the POS sees and does ----------
 
 def _pos_view(row):
-    return {'id': row['id'], 'name': row['customer_name'], 'service': row['service'], 'items': json.loads(row['items']),
+    return {'id': row['id'], 'name': row['customer_name'], 'note': row.get('note'), 'service': row['service'], 'items': json.loads(row['items']),
             'item_count': row['item_count'], 'total': to_centavos(row['total']), 'status': row['status'],
-            'opened_by': row['opened_by'], 'opened_by_name': row['opened_by_name'], 'created_at': row['created_at']}
+            'opened_by': row['opened_by'], 'opened_by_name': row['opened_by_name'], 'created_at': row['created_at'],
+            'age': _age_seconds(row['created_at'])}  # seconds waiting, by the server's clock (devices' clocks can be off)
 
 
 def waiting(db):
-    rows = db.all("SELECT * FROM online_orders WHERE status = 'waiting' AND created_at >= ? ORDER BY created_at",
-                  _iso_hours_ago(SHOW_HOURS))
+    expire_old(db)
+    rows = db.all("SELECT * FROM online_orders WHERE status = 'waiting' ORDER BY created_at")
     return [_pos_view(r) for r in rows]
 
 
@@ -212,6 +400,10 @@ def _locked(db, order_id):
         raise Refused(f"{row['customer_name']}'s order is already paid.", 409, gone=True)
     if row['status'] == 'cancelled':
         raise Refused(f"{row['customer_name']}'s order was cancelled.", 409, gone=True)
+    if row['status'] == 'expired':
+        raise Refused(f"{row['customer_name']}'s order waited over {EXPIRE_MINUTES} minutes and was removed.", 409, gone=True)
+    if row['status'] == 'spam':
+        raise Refused(f"{row['customer_name']}'s order was removed as spam (too many orders from one phone).", 409, gone=True)
     return row
 
 

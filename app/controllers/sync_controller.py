@@ -1,12 +1,12 @@
 """Controller: one round of syncing.
 
-A device uploads what changed on it (new orders, voids, menu and shop edits), then
-downloads everything that changed on the server since its last sync.
+A device uploads what changed on it (new orders, voids, menu and shop edits, stock changes,
+expenses and cash counts), then downloads everything that changed on the server since its last sync.
 """
 from flask import current_app, g, jsonify, request
 
 from ..database import get_db
-from ..models import device_model, menu_model, now_iso, order_model, settings_model, shop_model, stock_model
+from ..models import accounting_model, device_model, menu_model, now_iso, order_model, settings_model, shop_model, stock_model
 from .auth_controller import device_required
 
 PAGE = 1000  # orders per download; the device keeps asking until it has them all
@@ -21,7 +21,8 @@ def sync():
     except (TypeError, ValueError):
         since = 0
     push = body.get('push') if isinstance(body.get('push'), dict) else {}
-    result = {'orders': {'new': 0, 'updated': 0, 'skipped': 0}, 'menu': 0, 'shop': False, 'stock_items': 0, 'stock_moves': 0}
+    result = {'orders': {'new': 0, 'updated': 0, 'skipped': 0}, 'menu': 0, 'shop': False, 'stock_items': 0, 'stock_moves': 0,
+              'expenses': 0, 'cash_counts': 0}
     db = get_db()
 
     with db.transaction():
@@ -38,6 +39,13 @@ def sync():
                 result['stock_moves'] += 1
         if push.get('shop'):
             result['shop'] = shop_model.save(db, counter, push['shop'])
+        for kind, save in (('expenses', accounting_model.save_expense), ('cash_counts', accounting_model.save_cash_count)):
+            for row in push.get(kind) or []:            # accounting: money paid out, and cash drawer counts
+                try:
+                    with db.savepoint():
+                        result[kind] += 1 if save(db, counter, row, g.device['name']) else 0
+                except Exception:  # one bad entry must not block the rest of the sync
+                    current_app.logger.exception('%s %s could not be saved', kind, row.get('id') if isinstance(row, dict) else '?')
         orders = push.get('orders') or []
         known = order_model.known_versions(db, orders)
         for order in orders:
@@ -58,6 +66,8 @@ def sync():
     for table in menu_model.MENU_TABLES:
         pull[table] = menu_model.changes_since(db, table, since, upto)
     pull['stock_items'] = stock_model.changes_since(db, since, upto)
+    pull['expenses'] = accounting_model.expenses_since(db, since, upto)
+    pull['cash_counts'] = accounting_model.cash_counts_since(db, since, upto)
 
     cursor = orders[-1]['seq'] if more else upto
     # Many product photos: send some now, the rest in the next round (the device keeps asking while more=True).

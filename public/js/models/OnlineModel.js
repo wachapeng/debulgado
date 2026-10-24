@@ -13,8 +13,16 @@ import { prefs } from '../core/prefs.js';
 const FAST = 2000, NORMAL = 15000, CLOSED = 60000, RETRY = [3000, 6000, 10000];
 const ACTIVE_FOR = 150; // seconds after a customer's last tap that the POS keeps checking fast
 
-export const state = { ready: false, open: true, orders: [], error: '', activityAge: null };
+export const state = { ready: false, open: true, orders: [], error: '', activityAge: null, lateMinutes: 7, expireMinutes: 20,
+  spam: [], orderKey: '', sessionMinutes: 30, spamOrders: 10, spamMinutes: 30 };
+let fetchedAt = Date.now();
+/** Seconds an order has been waiting, counting on from the server's number. */
+export const ageOf = o => (o.age || 0) + (Date.now() - fetchedAt) / 1000;
+export const isLate = o => ageOf(o) >= state.lateMinutes * 60;
+/** Orders still in the list: nobody opened them within 20 minutes → gone (the server removes them too). */
+export const live = () => state.orders.filter(o => o.opened_by || ageOf(o) < state.expireMinutes * 60);
 const seen = new Set();     // orders already announced on this device
+const spamSeen = new Set(); // spam blocks already announced
 const paidHere = new Set(); // paid on this device; hidden until the server hears about the sale
 let timer = 0, busy = false, first = true, started = false, failures = 0, current = null;
 
@@ -33,9 +41,15 @@ export async function refresh() {
     const orders = data.orders.filter(o => !paidHere.has(o.id));
     const added = first ? [] : orders.filter(o => !seen.has(o.id)); // the first look only fills the list, without a chime
     orders.forEach(o => seen.add(o.id));
+    const spam = data.spam || [], spamKey = g => g.id + '|' + g.blocked_at;
+    const spamAdded = first ? [] : spam.filter(g => !spamSeen.has(spamKey(g)));
+    spam.forEach(g => spamSeen.add(spamKey(g)));
     first = false; failures = 0;
-    Object.assign(state, { ready: true, open: data.open, orders, error: '', activityAge: data.activity_age });
-    emit('online', { added });
+    fetchedAt = Date.now();
+    Object.assign(state, { ready: true, open: data.open, orders, error: '', activityAge: data.activity_age,
+      lateMinutes: data.late_minutes || 7, expireMinutes: data.expire_minutes || 20, spam, orderKey: data.order_key || state.orderKey,
+      sessionMinutes: data.session_minutes || 30, spamOrders: data.spam_orders || 10, spamMinutes: data.spam_minutes || 30 });
+    emit('online', { added, spamAdded });
   } catch (e) {
     failures++;
     state.error = e.status === 0 ? 'Offline: online orders show up when the internet is back.' : e.message;
@@ -84,6 +98,19 @@ export async function cancel(id) {
 }
 /** Paid on this device. The sale reaches the server with the next sync, which marks it paid there. */
 export function markPaid(id) { paidHere.add(id); drop(id); }
+
+/** Use whatever the server sent back after an action (list, spam, key) right away. */
+function apply(data) {
+  Object.assign(state, { open: data.open, spam: data.spam || [], orderKey: data.order_key || state.orderKey });
+  data.spam?.forEach(g => spamSeen.add(g.id + '|' + g.blocked_at));
+  emit('online', { added: [] });
+}
+/** It wasn't spam: that phone's orders go back in the list. */
+export async function restoreSpam(id) { apply(await api(`online/spam/${encodeURIComponent(id)}/restore`, { method: 'POST' })); await refresh(); }
+/** Hide a spam entry (the phone stays blocked until its time is up). */
+export async function dismissSpam(id) { apply(await api(`online/spam/${encodeURIComponent(id)}/dismiss`, { method: 'POST' })); }
+/** A new order QR code: printed copies of the old one stop working. */
+export async function newKey() { apply(await api('online/new-key', { method: 'POST' })); return state.orderKey; }
 
 export async function setOpen(open) {
   const data = await api('online/settings', { method: 'POST', body: { open } });

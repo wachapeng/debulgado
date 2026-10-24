@@ -1,12 +1,14 @@
 // Controller: the customer's order page (opened from the order QR code on their own phone).
 // Pick items, enter a name, tap Send order: the order appears on the POS, and this page shows its status.
+// Scanning the QR code opens this page with the shop's key (/order?k=...). The key is swapped for
+// 30 minutes of ordering; after that a "Time's up, scan again" screen covers the page.
 import * as M from './CustomerModel.js';
 import * as V from './CustomerView.js';
 
 const root = document.getElementById('app');
 const $ = sel => root.querySelector(sel);
-const ui = { cat: 'all', error: '', showingMenu: false };
-let sending = false, pollTimer = 0;
+const ui = { cat: 'all', error: '', showingMenu: false, gate: null, gateText: '', viewingStatus: false };
+let sending = false, pollTimer = 0, scanKey = '';
 
 function toast(message, kind = '') {
   const el = document.createElement('div');
@@ -45,23 +47,64 @@ function renderCart() {
   bar.classList.toggle('hidden', !n);
   bar.innerHTML = V.cartBarHtml(n, sum);
   const sheet = $('[data-sheet]');
-  const focused = document.activeElement?.matches?.('[data-name]');
-  sheet.innerHTML = V.sheetHtml({ lines: ls, sum, service: M.state.cart.service, name: M.state.name, addonsFor: M.addonsFor, open: M.state.menu?.open });
-  if (focused) { const i = sheet.querySelector('[data-name]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  const focused = document.activeElement?.matches?.('[data-name]') ? '[data-name]' : document.activeElement?.matches?.('[data-note]') ? '[data-note]' : null;
+  sheet.innerHTML = V.sheetHtml({ lines: ls, sum, service: M.state.cart.service, name: M.state.name, note: M.state.note, addonsFor: M.addonsFor, open: M.state.menu?.open });
+  if (focused) { const i = sheet.querySelector(focused); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
+/** Nothing scrolls behind a sheet or a full screen. */
+const lockScroll = () => document.body.classList.toggle('no-scroll',
+  ['[data-sheet].open', '[data-done]:not(.hidden)', '[data-gate]:not(.hidden)'].some(sel => $(sel)));
 function openSheet(open) {
   if (open) M.hello();
   $('[data-sheet]').classList.toggle('open', open);
   $('[data-sheet-back]').classList.toggle('open', open);
-  document.body.classList.toggle('no-scroll', open);
+  lockScroll();
 }
 function renderDone() {
   const sent = M.state.sent, show = !!sent && !ui.showingMenu;
   $('[data-done]').classList.toggle('hidden', !show);
-  document.body.classList.toggle('no-scroll', show || $('[data-sheet]').classList.contains('open'));
   if (show) $('[data-done]').innerHTML = V.doneHtml(sent);
   $('[data-notice]').innerHTML = V.noticeHtml({ open: M.state.menu?.open, error: ui.error, sent });
+  lockScroll();
   schedulePoll();
+}
+
+// ---------- the 30 minutes after scanning ----------
+function renderGate() {
+  const show = !!ui.gate && !ui.viewingStatus;
+  $('[data-gate]').classList.toggle('hidden', !show);
+  if (show) $('[data-gate]').innerHTML = V.gateHtml(ui.gate, { text: ui.gateText, minutes: M.state.session?.minutes || 30,
+    cartCount: M.count(M.lines()), sent: M.state.sent, canRetry: ui.gate === 'error' && !!scanKey });
+  tick();
+  lockScroll();
+}
+/** Cover the page: scan first, time is up, blocked, or the scan didn't go through. */
+function setGate(kind, text = '') {
+  Object.assign(ui, { gate: kind, gateText: text, viewingStatus: false });
+  openSheet(false);
+  renderGate();
+}
+/** Swap the QR code's key for 30 minutes of ordering. */
+async function scan() {
+  try {
+    await M.startSession(scanKey);
+    scanKey = '';
+    Object.assign(ui, { gate: null, gateText: '' });
+    renderGate();
+    M.hello(true);
+  } catch (e) {
+    const d = e.data || {};
+    if (d.blocked) setGate('blocked', e.message);
+    else if (d.need_scan) setGate('invalid');
+    else setGate('error', e.message); // offline, or too many scans: "Try again"
+  }
+}
+/** The countdown at the top. When it reaches 0, ordering stops until the next scan. */
+function tick() {
+  const left = M.sessionLeft(), el = $('[data-timer]');
+  el.hidden = !left || !!ui.gate;
+  if (left) { el.innerHTML = V.timerHtml(left); el.classList.toggle('warn', left < 5 * 60000); }
+  else if (!ui.gate && M.state.session) setGate('expired');
 }
 function commit() { renderCounts(); renderCart(); M.hello(); }
 
@@ -93,7 +136,9 @@ async function sendOrder() {
     navigator.vibrate?.(80);
   } catch (e) {
     const d = e.data || {};
-    toast(e.message, 'bad');
+    if (d.session_expired || d.need_scan) { M.endSession(); setGate('expired'); }
+    else if (d.blocked) { M.endSession(); setGate('blocked', e.message); M.refreshSent().then(renderDone, () => {}); }
+    else toast(e.message, 'bad');
     if (d.closed || d.menu_changed) await loadMenu();
     renderCart();
   } finally { sending = false; }
@@ -141,6 +186,7 @@ function bind() {
     if (d.send !== undefined) return sendOrder();
   });
   sheet.addEventListener('input', e => {
+    if (e.target.matches('[data-note]')) M.setNote(e.target.value);
     if (e.target.matches('[data-name]')) {
       M.setName(e.target.value); M.hello();
       if (e.target.value.trim()) { e.target.classList.remove('invalid'); $('[data-name-error]').classList.add('hidden'); }
@@ -150,8 +196,13 @@ function bind() {
 
   $('[data-done]').addEventListener('click', e => {
     if (!e.target.closest('[data-new-order]')) return;
-    if (['paid', 'cancelled', 'gone'].includes(M.state.sent?.status)) M.forgetSent(); else ui.showingMenu = true;
-    renderDone(); window.scrollTo({ top: 0 });
+    if (['paid', 'cancelled', 'gone', 'expired', 'spam'].includes(M.state.sent?.status)) M.forgetSent(); else ui.showingMenu = true;
+    ui.viewingStatus = false;
+    renderDone(); renderGate(); window.scrollTo({ top: 0 });
+  });
+  $('[data-gate]').addEventListener('click', e => {
+    if (e.target.closest('[data-retry-scan]')) return scan();
+    if (e.target.closest('[data-gate-status]')) { Object.assign(ui, { viewingStatus: true, showingMenu: false }); renderGate(); renderDone(); }
   });
 
   document.addEventListener('keydown', e => {
@@ -165,5 +216,13 @@ function bind() {
 root.innerHTML = V.layout();
 bind();
 render();
+const opened = new URLSearchParams(location.search).get('k');
+if (opened) {
+  scanKey = opened;
+  history.replaceState(null, '', location.pathname); // the key isn't left in the address bar (or in a shared link)
+  scan();
+} else if (!M.sessionLeft()) setGate(M.state.session ? 'expired' : 'scan');
+setInterval(tick, 1000);
+tick();
 loadMenu().then(() => { if (M.state.cart.lines.length) M.hello(); });
 if (M.state.sent?.status === 'waiting') M.refreshSent().then(renderDone, () => {});

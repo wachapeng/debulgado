@@ -1,5 +1,7 @@
 // Model (on the customer's phone): the menu, the cart, the name, and the order once it is sent.
 // Kept in the phone's storage, so a reload or a closed tab loses nothing.
+// Ordering needs a "session": scanning the shop's QR code opens the page with its key, and the
+// shop then allows this phone to order for 30 minutes. After that, the customer scans again.
 import { uuid } from '../core/format.js';
 import { categoryColor } from '../core/colors.js';
 
@@ -10,7 +12,9 @@ export const state = {
   menu: read('order:menu', null),                       // { open, shop, categories, products, addons }
   cart: read('order:cart', { lines: [], service: 'dine-in', attempt: '' }),
   name: read('order:name', ''),                         // remembered for next time
+  note: '',                                             // message for this order (not remembered)
   sent: read('order:sent', null),                       // the order after it was sent (with its status)
+  session: read('order:session', null),                 // { id, deadline } from the last QR scan: may order until deadline
 };
 export function save() { write('order:cart', state.cart); write('order:name', state.name); write('order:sent', state.sent); }
 
@@ -32,14 +36,34 @@ async function call(path, { method = 'GET', body } = {}) {
   return data;
 }
 
+// ---------- the 30 minutes after scanning the QR code ----------
+/** Milliseconds left to order (0: scan the QR code again). */
+export const sessionLeft = () => (state.session ? Math.max(0, state.session.deadline - Date.now()) : 0);
+
+/** The page was opened from the QR code: ask the shop for 30 minutes of ordering. */
+export async function startSession(key) {
+  const data = await call('session', { method: 'POST', body: { key } });
+  // Counted on this phone's own clock from now, so a phone set to the wrong time still gets its 30 minutes.
+  state.session = { id: data.session, deadline: Date.now() + data.expires_in * 1000, minutes: data.minutes };
+  write('order:session', state.session);
+  return state.session;
+}
+/** The shop says the time is up (or the phone is blocked). */
+export function endSession() {
+  if (!state.session) return;
+  state.session = { ...state.session, deadline: 0 };
+  write('order:session', state.session);
+}
+
 /** Tell the shop someone is choosing right now, so the POS checks for orders every 2 seconds.
  *  Sent at most every 20 seconds. Never slows the page down. */
 let lastHello = 0;
 export function hello(soon = false) {
   const now = Date.now();
-  if (now - lastHello < (soon ? 3000 : 20000) || state.menu?.open === false) return;
+  if (now - lastHello < (soon ? 3000 : 20000) || state.menu?.open === false || !sessionLeft()) return;
   lastHello = now;
-  fetch('/api/public/hello', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+  fetch('/api/public/hello', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session: state.session.id }) }).catch(() => {});
 }
 
 // ---------- menu ----------
@@ -96,6 +120,7 @@ export function toggleAddon(i, aid) {
   changed();
 }
 export function setService(s) { state.cart.service = s === 'take-out' ? 'take-out' : 'dine-in'; changed(); }
+export function setNote(n) { state.note = String(n).slice(0, 300); }
 export function setName(n) { state.name = String(n).slice(0, 40); save(); }
 
 // ---------- sending ----------
@@ -107,10 +132,11 @@ export async function send() {
   state.cart.attempt ||= uuid(); // the same id if it is sent again, so it is never doubled
   save();
   const order = await call('orders', { method: 'POST', body: {
-    id: state.cart.attempt, name: state.name.trim(), service: state.cart.service,
+    id: state.cart.attempt, session: state.session?.id, name: state.name.trim(), note: state.note.trim() || undefined, service: state.cart.service,
     items: ls.map(l => ({ product_id: l.product_id, qty: l.qty, addon_ids: l.addon_ids })),
   } });
   state.sent = order;
+  state.note = '';
   state.cart = { lines: [], service: state.cart.service, attempt: '' };
   save();
   return order;

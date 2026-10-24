@@ -6,6 +6,7 @@ import { screenState } from '../core/prefs.js';
 import { resolveRange, bindRange } from '../views/components/rangePicker.js';
 import { openReceipt } from '../views/components/receipt.js';
 import { toast } from '../core/ui.js';
+import { downloadCsv, money } from '../core/csv.js';
 
 const st = screenState('history', { preset: 'today', from: '', to: '', q: '', method: '', status: '' });
 const PAGE = 150;
@@ -70,16 +71,10 @@ function draw() {
 
 function exportCsv() {
   if (!current.length) return toast('No orders to export for these dates.', 'bad');
-  const cell = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const money = c => (c == null ? '' : (c / 100).toFixed(2));
   const head = ['Order', 'Date', 'Time', 'Device', 'Cashier', 'Service', 'Customer', 'Items', 'Subtotal', 'Discount', 'Discount type', 'Total', 'Payment', 'GCash ref', 'Tendered', 'Change', 'Status', 'Void reason'];
   const rows = [...current].reverse().map(o => [o.number, o.date, o.created_at.slice(11), o.device, o.cashier, o.service, o.customer_name,
     o.items.map(i => `${i.qty}x ${i.name}${i.addons.length ? ' (+' + i.addons.map(a => a.name).join(', +') + ')' : ''}`).join('; '),
     money(o.subtotal), money(o.discount), o.discount_label, money(o.total), o.payment_method, o.payment_ref, money(o.tendered), money(o.change_due), o.status, o.void_reason]);
-  const csv = '﻿' + [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = `sales_${st.from}_to_${st.to}.csv`;
-  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  downloadCsv(`sales_${st.from}_to_${st.to}.csv`, head, rows);
   toast(`Downloaded ${rows.length} orders`, 'good');
 }

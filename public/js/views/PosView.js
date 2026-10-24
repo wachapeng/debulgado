@@ -65,7 +65,7 @@ export function ticketHtml(v) {
       <span class="spacer"></span>
       ${lines.length ? `<button class="link small" data-select-mode>${selecting ? 'Done' : 'Select'}</button>` : ''}
       <button class="x ticket-close" data-close-sheet aria-label="Close order">×</button></div>
-    ${online ? ticketChipHtml(online.name) : ''}
+    ${online ? ticketChipHtml(online.name, online.note) : ''}
     <div class="seg wide" role="group" aria-label="Service"><button data-service="dine-in" class="${cart.service === 'dine-in' ? 'on' : ''}">Dine-in</button><button data-service="take-out" class="${cart.service === 'take-out' ? 'on' : ''}">Take-out</button></div>
     <div class="lines">${lines.length ? lines.map((l, i) => {
       const options = addonsFor(l.product), picked = selected.has(l.key);

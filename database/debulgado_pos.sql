@@ -14,8 +14,13 @@
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP VIEW IF EXISTS daily_accounts;
 DROP VIEW IF EXISTS product_sales;
 DROP VIEW IF EXISTS daily_sales;
+DROP TABLE IF EXISTS cash_counts;
+DROP TABLE IF EXISTS expenses;
+DROP TABLE IF EXISTS online_blocks;
+DROP TABLE IF EXISTS online_sessions;
 DROP TABLE IF EXISTS online_orders;
 DROP TABLE IF EXISTS stock_moves;
 DROP TABLE IF EXISTS recipe_lines;
@@ -173,27 +178,54 @@ CREATE TABLE order_item_addons (
 
 -- ---------------------------------------------------------------------
 --  Online orders
---  Customers scan the order QR, choose items on their phone, give their name,
---  then scan the counter QR to send the order. The cashier opens it on the POS
---  and takes payment; it then becomes a normal sale in the orders table.
+--  Customers scan the order QR code in the shop, choose items on their phone,
+--  give their name and tap Send order. The cashier opens it on the POS and takes
+--  payment; it then becomes a normal sale in the orders table.
+--  Each scan lets the phone order for 30 minutes (online_sessions). A phone that
+--  sends 10 orders within 30 minutes is blocked as spam (online_blocks) and all
+--  its unpaid orders are removed (status 'spam'). The POS shows them separately.
 -- ---------------------------------------------------------------------
 
 CREATE TABLE online_orders (
   id             VARCHAR(64)   NOT NULL PRIMARY KEY,   -- made on the customer's phone
   secret         CHAR(32)      NOT NULL,               -- lets that phone check on its order
   customer_name  VARCHAR(60)   NOT NULL,
+  note           VARCHAR(300)  NULL,                   -- the customer's message to the shop (optional)
   service        VARCHAR(10)   NOT NULL,               -- dine-in / take-out
   items          TEXT          NOT NULL,               -- the items as JSON, priced by the server
   item_count     INT           NOT NULL,
   total          DECIMAL(10,2) NOT NULL,
-  status         VARCHAR(10)   NOT NULL DEFAULT 'waiting',  -- waiting / paid / cancelled
+  status         VARCHAR(10)   NOT NULL DEFAULT 'waiting',  -- waiting / paid / cancelled / expired (not opened within 20 minutes) / spam
   opened_by      INT           NULL,                   -- the device that has it open on the POS
   opened_by_name VARCHAR(60)   NULL,
   order_id       VARCHAR(64)   NULL,                   -- the sale it became (orders.id)
+  customer_id    CHAR(32)      NULL,                   -- the phone that sent it (see online_sessions)
+  session_id     CHAR(32)      NULL,                   -- the QR scan it was sent from
   created_at     VARCHAR(30)   NOT NULL,               -- UTC, e.g. 2026-10-09T05:12:00.000Z
   updated_at     VARCHAR(30)   NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE INDEX idx_online_orders_status ON online_orders (status, created_at);
+CREATE INDEX idx_online_orders_customer ON online_orders (customer_id, created_at);
+
+-- One row per scan of the order QR code. The phone may send orders until expires_at (30 minutes).
+CREATE TABLE online_sessions (
+  id          CHAR(32)    NOT NULL PRIMARY KEY,      -- random, kept by the phone
+  customer_id CHAR(32)    NOT NULL,                  -- the phone: a random id kept in a cookie
+  ip_hash     CHAR(16)    NOT NULL,                  -- a hash of the internet address (not the address itself)
+  created_at  VARCHAR(30) NOT NULL,                  -- UTC
+  expires_at  VARCHAR(30) NOT NULL                   -- UTC
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE INDEX idx_online_sessions_ip ON online_sessions (ip_hash, created_at);
+
+-- Phones blocked for sending too many orders (spam).
+CREATE TABLE online_blocks (
+  customer_id   CHAR(32)    NOT NULL PRIMARY KEY,
+  order_count   INT         NOT NULL,                -- orders removed as spam
+  status        VARCHAR(10) NOT NULL DEFAULT 'blocked',  -- blocked / dismissed (hidden on the POS, still blocked) / restored (not spam)
+  blocked_at    VARCHAR(30) NOT NULL,                -- UTC
+  blocked_until VARCHAR(30) NOT NULL,                -- UTC; for restored: trusted until then
+  updated_at    VARCHAR(30) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 --  Inventory
@@ -210,6 +242,8 @@ CREATE TABLE stock_items (
   name       VARCHAR(120)  NOT NULL,
   barcode    VARCHAR(64)   NULL,                 -- empty for items with no barcode
   unit       VARCHAR(16)   NOT NULL DEFAULT 'pcs',  -- pcs, g, kg, ml, L, pack...
+  pack_name  VARCHAR(20)   NULL,                 -- how it is bought, e.g. bottle, box (optional)
+  pack_size  DECIMAL(14,3) NULL,                 -- how much one pack holds, in the unit above (e.g. 1000 g)
   quantity   DECIMAL(14,3) NOT NULL DEFAULT 0,   -- in stock now (kept up to date by the server)
   low_level  DECIMAL(14,3) NOT NULL DEFAULT 0,   -- warn when the stock is at or below this
   cost       DECIMAL(10,2) NULL,                 -- cost of one unit, in pesos (optional)
@@ -241,6 +275,52 @@ CREATE INDEX idx_stock_moves_item ON stock_moves (item_id, created_at);
 CREATE INDEX idx_stock_moves_order ON stock_moves (order_id);
 
 -- ---------------------------------------------------------------------
+--  Accounting
+--  Money in is the sales (orders table, cash and GCash). Money out is entered
+--  here as expenses. Profit = sales - expenses.
+--  cash_counts: the end-of-day count of the cash drawer, compared with what
+--  should be there (starting cash + cash sales - expenses paid from the drawer).
+--  Both are made on the devices and synced like orders (newest edit wins).
+-- ---------------------------------------------------------------------
+
+CREATE TABLE expenses (
+  id            VARCHAR(64)   NOT NULL PRIMARY KEY,  -- made on the device
+  expense_date  DATE          NOT NULL,              -- the day it was paid (shop's date)
+  category      VARCHAR(20)   NOT NULL,              -- supplies / rent / utilities / salaries / equipment / other
+  description   VARCHAR(200)  NOT NULL,
+  amount        DECIMAL(10,2) NOT NULL,
+  paid_with     VARCHAR(10)   NOT NULL,              -- drawer (cash from the register) / gcash / other
+  stock_item_id VARCHAR(64)   NULL,                  -- set when recorded with a stock delivery (Inventory)
+  device_name   VARCHAR(60)   NULL,
+  created_at    VARCHAR(30)   NOT NULL,              -- UTC
+  deleted       TINYINT(1)    NOT NULL DEFAULT 0,    -- removed (kept, so the other devices remove it too)
+  updated_at    VARCHAR(30)   NOT NULL,
+  seq           BIGINT        NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE INDEX idx_expenses_date ON expenses (expense_date);
+CREATE INDEX idx_expenses_seq ON expenses (seq);
+
+CREATE TABLE cash_counts (
+  id           VARCHAR(64)   NOT NULL PRIMARY KEY,
+  count_date   DATE          NOT NULL,
+  opening_cash DECIMAL(10,2) NOT NULL DEFAULT 0.00,  -- change fund in the drawer at the start of the day
+  cash_sales   DECIMAL(10,2) NOT NULL,               -- cash sales that day, when counted
+  cash_out     DECIMAL(10,2) NOT NULL,               -- expenses paid from the drawer that day
+  expected     DECIMAL(10,2) NOT NULL,               -- opening_cash + cash_sales - cash_out
+  counted      DECIMAL(10,2) NOT NULL,               -- the cash actually in the drawer
+  difference   DECIMAL(10,2) NOT NULL,               -- counted - expected (+ over, - short)
+  note         VARCHAR(200)  NULL,
+  counted_by   VARCHAR(60)   NULL,
+  device_name  VARCHAR(60)   NULL,
+  created_at   VARCHAR(30)   NOT NULL,               -- UTC
+  deleted      TINYINT(1)    NOT NULL DEFAULT 0,
+  updated_at   VARCHAR(30)   NOT NULL,
+  seq          BIGINT        NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE INDEX idx_cash_counts_date ON cash_counts (count_date);
+CREATE INDEX idx_cash_counts_seq ON cash_counts (seq);
+
+-- ---------------------------------------------------------------------
 --  Ready-made reports (open them like tables)
 -- ---------------------------------------------------------------------
 
@@ -255,6 +335,22 @@ CREATE VIEW daily_sales AS
   FROM orders
   WHERE status = 'paid'
   GROUP BY order_date;
+
+-- Money in (sales) and out (expenses) per day, and the profit.
+CREATE VIEW daily_accounts AS
+  SELECT d.day,
+         COALESCE(s.net_sales, 0)                              AS sales,
+         COALESCE(s.cash, 0)                                   AS cash_sales,
+         COALESCE(s.gcash, 0)                                  AS gcash_sales,
+         COALESCE(e.expenses, 0)                               AS expenses,
+         COALESCE(s.net_sales, 0) - COALESCE(e.expenses, 0)    AS profit
+  FROM (SELECT order_date AS day FROM orders WHERE status = 'paid'
+        UNION SELECT expense_date FROM expenses WHERE deleted = 0) d
+  LEFT JOIN (SELECT order_date, SUM(total) AS net_sales,
+                    SUM(CASE WHEN payment_method = 'cash'  THEN total ELSE 0 END) AS cash,
+                    SUM(CASE WHEN payment_method = 'gcash' THEN total ELSE 0 END) AS gcash
+             FROM orders WHERE status = 'paid' GROUP BY order_date) s ON s.order_date = d.day
+  LEFT JOIN (SELECT expense_date, SUM(amount) AS expenses FROM expenses WHERE deleted = 0 GROUP BY expense_date) e ON e.expense_date = d.day;
 
 CREATE VIEW product_sales AS
   SELECT i.product_name, i.category, SUM(i.qty) AS qty_sold, SUM(i.line_total) AS sales

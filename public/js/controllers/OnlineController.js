@@ -5,13 +5,17 @@ import * as Online from '../models/OnlineModel.js';
 import * as Shop from '../models/ShopModel.js';
 import { on } from '../core/bus.js';
 import { prefs } from '../core/prefs.js';
-import { modal, confirmBox, toast, fail, chime } from '../core/ui.js';
+import { modal, confirmBox, toast, fail, chime, askPin } from '../core/ui.js';
 import { qrSvg } from '../core/qr.js';
 import { esc, peso } from '../core/format.js';
 
 /** Starts checking for online orders and announces new ones on any screen. */
 export function start() {
-  on('online', ({ added } = {}) => {
+  on('online', ({ added, spamAdded } = {}) => {
+    if (spamAdded?.length) {
+      const n = spamAdded.reduce((t, g) => t + g.count, 0);
+      toast(`Spam blocked: ${n} orders from one phone were removed. See Online orders.`, 'bad');
+    }
     if (!added?.length) return;
     const o = added[added.length - 1];
     toast(added.length === 1 ? `New online order: ${o.name} · ${peso(o.total)}` : `${added.length} new online orders`, 'good');
@@ -29,12 +33,45 @@ export function start() {
  */
 export function openList({ load, currentId, onCancelled }) {
   const m = modal({ title: 'Online orders', size: 'online', autofocus: false, body: '<div data-online-list></div>', actions: [{ label: 'Close', cls: 'primary' }] });
-  const draw = () => { m.querySelector('[data-online-list]').innerHTML = View.listHtml(Online.state, currentId()); };
+  let lateOpen = false, spamOpen = true, shape = '';
+  const draw = () => {
+    const box = m.querySelector('[data-online-list]');
+    const opened = [...box.querySelectorAll('[data-note].open')].map(n => n.closest('.online-card')?.querySelector('[data-take]')?.dataset.take);
+    const spamOrdersOpen = [...box.querySelectorAll('.sc-orders[open]')].map(d => d.closest('.spam-card')?.querySelector('[data-spam-restore]')?.dataset.spamRestore);
+    box.innerHTML = View.listHtml(Online.state, currentId(), lateOpen, spamOpen);
+    spamOrdersOpen.forEach(id => box.querySelector(`[data-spam-restore="${CSS.escape(id || '')}"]`)?.closest('.spam-card')?.querySelector('.sc-orders')?.setAttribute('open', ''));
+    opened.forEach(id => {
+      const n = box.querySelector(`[data-take="${CSS.escape(id || '')}"]`)?.closest('.online-card')?.querySelector('[data-note]');
+      if (n) { n.classList.add('open'); n.querySelector('[data-more]').textContent = 'Show less'; }
+    });
+    // "Show more" only where the message really is cut off
+    box.querySelectorAll('[data-note].long:not(.open)').forEach(n => {
+      const p = n.querySelector('p');
+      if (p.scrollHeight <= p.clientHeight + 2) { n.classList.remove('long'); n.querySelector('[data-more]')?.remove(); }
+    });
+    shape = layoutKey();
+  };
+  // Which orders are where: when one moves to "waiting over 7 min" (or is removed), redraw.
+  const layoutKey = () => Online.live().map(o => o.id + (Online.isLate(o) ? 'L' : '')).join(',') + '|' + Online.state.spam.map(g => g.id + g.count).join(',');
   draw();
-  m.onClose = on('online', draw);
+  const off = on('online', draw);
+  const tick = setInterval(() => { // the timers count every second
+    if (layoutKey() !== shape) return draw();
+    for (const o of Online.live()) {
+      const el = m.querySelector(`[data-timer="${CSS.escape(o.id)}"]`);
+      if (el) el.outerHTML = View.timerHtml(o, Online.state);
+    }
+  }, 1000);
+  m.onClose = () => { off(); clearInterval(tick); };
   Online.refresh();
+  m.addEventListener('toggle', e => {
+    if (e.target.matches?.('[data-late]')) lateOpen = e.target.open;
+    if (e.target.matches?.('[data-spam]')) spamOpen = e.target.open;
+  }, true);
 
   m.addEventListener('click', async e => {
+    const more = e.target.closest('[data-more]');
+    if (more) { const n = more.closest('[data-note]'); n.classList.toggle('open'); more.textContent = n.classList.contains('open') ? 'Show less' : 'Show more'; return; }
     const take = e.target.closest('[data-take]');
     if (take) {
       const o = Online.state.orders.find(x => x.id === take.dataset.take);
@@ -51,6 +88,19 @@ export function openList({ load, currentId, onCancelled }) {
       try { await Online.cancel(o.id); onCancelled?.(o.id); toast(`${o.name}'s order cancelled`); } catch (err) { fail(err); Online.refresh(); }
       return;
     }
+    const restore = e.target.closest('[data-spam-restore]');
+    if (restore) {
+      const g = Online.state.spam.find(x => x.id === restore.dataset.spamRestore);
+      if (!g) return;
+      if (!(await confirmBox('Not spam?', `The ${g.count} order${g.count === 1 ? '' : 's'} from phone ${esc(g.label)} go back in the list, and that phone can order again.`, 'Put the orders back'))) return;
+      try { await Online.restoreSpam(g.id); toast(`${g.count} orders are back in the list`, 'good'); } catch (err) { fail(err); Online.refresh(); }
+      return;
+    }
+    const dismiss = e.target.closest('[data-spam-dismiss]');
+    if (dismiss) {
+      try { await Online.dismissSpam(dismiss.dataset.spamDismiss); toast('Hidden. That phone stays blocked for a day.'); } catch (err) { fail(err); }
+      return;
+    }
     if (e.target.closest('[data-qr]')) openQrCodes();
   });
   m.addEventListener('change', async e => {
@@ -62,11 +112,27 @@ export function openList({ load, currentId, onCancelled }) {
 }
 
 // ---------- the order QR code ----------
+/** The QR code holds the shop's secret key: /order?k=KEY. Scanning it lets a phone order for 30 minutes. */
+async function qrParts() {
+  if (!Online.state.orderKey) await Online.refresh();
+  if (!Online.state.orderKey) throw new Error('The order QR code needs the internet. Try again when this device is online.');
+  const orderUrl = `${location.origin}/order?k=${encodeURIComponent(Online.state.orderKey)}`;
+  return { orderUrl, minutes: Online.state.sessionMinutes, orderSvg: await qrSvg(orderUrl, { label: 'Order QR code' }) };
+}
+
 export async function openQrCodes() {
-  const orderUrl = `${location.origin}/order`;
   let parts;
-  try { parts = { orderUrl, orderSvg: await qrSvg(orderUrl, { label: 'Order QR code' }) }; } catch (e) { return fail(e); }
-  modal({ title: 'Order QR code', size: 'qr', autofocus: false, body: View.qrCodesHtml(parts), actions: [
+  try { parts = await qrParts(); } catch (e) { return fail(e); }
+  const m = modal({ title: 'Order QR code', size: 'qr', autofocus: false, body: View.qrCodesHtml(parts), actions: [
+    { label: 'New QR code', onClick: async () => {
+      if (!(await askPin('make a new order QR code'))) return true;
+      if (!(await confirmBox('Make a new QR code?', 'The QR codes printed now stop working. Phones that already scanned keep their time. Print the new code and replace the old ones.', 'Make a new code', 'danger solid'))) return true;
+      await Online.newKey();
+      parts = await qrParts();
+      m.querySelector('.modal-body').innerHTML = View.qrCodesHtml(parts);
+      toast('New QR code ready. Print it and replace the old ones.', 'good');
+      return true;
+    } },
     { label: 'Print', onClick: () => { print(parts); return true; } },
     { label: 'Close', cls: 'primary' },
   ] });

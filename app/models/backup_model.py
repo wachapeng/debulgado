@@ -9,7 +9,8 @@ import decimal
 from ..database import SQL_FILE, TABLES, sql_statements
 
 # Order matters: parents before children, so foreign keys line up.
-EXPORT_ORDER = TABLES
+# QR scans and spam blocks are short-lived, so they are left out of the backup (their tables are still made).
+EXPORT_ORDER = [t for t in TABLES if t not in ('online_sessions', 'online_blocks')]
 BATCH = 200
 
 

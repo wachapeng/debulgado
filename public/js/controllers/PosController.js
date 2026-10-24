@@ -32,6 +32,7 @@ export function mount(el) {
   on('shop', renderTicket);
   on('orders', refreshNumber);
   on('online', renderOnline);
+  setInterval(renderOnline, 15000); // orders move to "waiting over 7 min" as time passes
   on('inventory', () => renderGrid()); // low / out-of-stock tags
   on('prefs', k => { if (['cardSize', 'favorites'].includes(k)) { renderCats(); renderGrid(); } if (k === 'prefix') refreshNumber(); });
   document.addEventListener('keydown', e => {
@@ -75,7 +76,7 @@ async function refreshNumber() {
 function renderAll() { renderSizes(); renderCats(); renderGrid(); renderTicket(); renderOnline(); }
 function renderOnline() {
   const s = Online.state;
-  const waiting = s.orders.filter(o => o.id !== cart.online?.id).length;
+  const waiting = Online.live().filter(o => o.id !== cart.online?.id && !Online.isLate(o)).length;
   root.querySelectorAll('[data-online-bar]').forEach(b => {
     b.innerHTML = OnlineView.barHtml(s, cart.online?.id);
     b.classList.toggle('has', waiting > 0);
@@ -204,7 +205,7 @@ async function loadOnline(o, { force = false, asked = false } = {}) {
     const key = keyOf(p.id, ids), found = cart.lines.find(l => l.key === key);
     if (found) found.qty += item.qty; else cart.lines.push({ key, product_id: p.id, qty: item.qty, addon_ids: ids });
   }
-  cart.online = { id: taken.id, name: taken.name };
+  cart.online = { id: taken.id, name: taken.name, note: taken.note || null };
   cart.service = taken.service === 'take-out' ? 'take-out' : 'dine-in';
   resetPayment(); selected.clear(); selecting = false;
   if (!cart.lines.length) { Online.putBack(taken.id); cart.online = null; throw new Error(`None of ${taken.name}'s items are on this device's menu. Sync, then try again.`); }

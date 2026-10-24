@@ -25,7 +25,8 @@ SQL_FILE = os.path.join(ROOT, 'database', 'debulgado_pos.sql')
 ON_VERCEL = bool(os.environ.get('VERCEL'))
 TABLES = ['app_settings', 'devices', 'shop_settings', 'categories', 'products', 'addons',
           'addon_categories', 'orders', 'order_items', 'order_item_addons', 'online_orders',
-          'stock_items', 'recipe_lines', 'stock_moves']
+          'online_sessions', 'online_blocks', 'stock_items', 'recipe_lines', 'stock_moves',
+          'expenses', 'cash_counts']
 
 
 class DatabaseNotConfigured(Exception):
@@ -257,6 +258,12 @@ class Db:
             row = self.one("SELECT COUNT(*) AS n FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?", name)
         return row['n'] > 0
 
+    def index_exists(self, table, name):
+        if self.mysql:
+            row = self.one('SELECT COUNT(*) AS n FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?', table, name)
+            return row['n'] > 0
+        return any(r['name'] == name for r in self.all(f'PRAGMA index_list({table})'))
+
     def column_exists(self, table, column):
         if self.mysql:
             row = self.one('SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', table, column)
@@ -319,8 +326,16 @@ UPGRADES = [
     ('orders', 'customer_name', 'VARCHAR(60) NULL', 'TEXT NULL'),
     ('orders', 'online_order_id', 'VARCHAR(64) NULL', 'TEXT NULL'),
     ('categories', 'color', 'VARCHAR(16) NULL', 'TEXT NULL'),
+    ('stock_items', 'pack_name', 'VARCHAR(20) NULL', 'TEXT NULL'),
+    ('stock_items', 'pack_size', 'DECIMAL(14,3) NULL', 'TEXT NULL'),
+    ('online_orders', 'note', 'VARCHAR(300) NULL', 'TEXT NULL'),
+    ('online_orders', 'customer_id', 'CHAR(32) NULL', 'TEXT NULL'),
+    ('online_orders', 'session_id', 'CHAR(32) NULL', 'TEXT NULL'),
 ]
-NEW_TABLES = ['online_orders', 'stock_items', 'recipe_lines', 'stock_moves']  # tables added after the first version
+# tables, indexes and views added after the first version
+NEW_TABLES = ['online_orders', 'online_sessions', 'online_blocks', 'stock_items', 'recipe_lines', 'stock_moves', 'expenses', 'cash_counts']
+NEW_INDEXES = [('online_orders', 'idx_online_orders_customer', 'customer_id, created_at')]
+NEW_VIEWS = ['daily_accounts']
 
 
 def _create_from_sql_file(db, table):
@@ -332,6 +347,17 @@ def _create_from_sql_file(db, table):
         code = '\n'.join(l for l in s.splitlines() if not l.strip().startswith('--'))
         if pattern.search(code):
             db.execute(code if db.mysql else _for_sqlite(s))
+    if not db.mysql:
+        db.conn.commit()
+
+
+def _create_view_from_sql_file(db, view):
+    with open(SQL_FILE, encoding='utf-8') as f:
+        statements = sql_statements(f.read())
+    pattern = re.compile(rf'^\s*CREATE\s+VIEW\s+{view}\s+AS', re.I | re.M)
+    for s in statements:
+        if pattern.search('\n'.join(l for l in s.splitlines() if not l.strip().startswith('--'))):
+            db.execute(s if db.mysql else _for_sqlite(s))
     if not db.mysql:
         db.conn.commit()
 
@@ -354,6 +380,24 @@ def _upgrade(db):
                 db.conn.commit()
         except Exception:
             if not db.column_exists(table, column):  # another server instance may have just added it
+                raise
+    for table, name, columns in NEW_INDEXES:
+        if db.index_exists(table, name):
+            continue
+        try:
+            db.execute(f'CREATE INDEX {name} ON {table} ({columns})')
+            if not db.mysql:
+                db.conn.commit()
+        except Exception:
+            if not db.index_exists(table, name):
+                raise
+    for view in NEW_VIEWS:
+        if db.table_exists(view):
+            continue
+        try:
+            _create_view_from_sql_file(db, view)
+        except Exception:
+            if not db.table_exists(view):
                 raise
 
 

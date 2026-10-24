@@ -1,6 +1,6 @@
 // On-device database (IndexedDB). Everything is saved here first, so the app works with no internet.
 const NAME = 'debulgado-pos';
-const VERSION = 2; // 2: inventory
+const VERSION = 3; // 2: inventory, 3: accounting
 let opening;
 
 export function openDb() {
@@ -17,8 +17,14 @@ export function openDb() {
       if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'key' });
       if (!d.objectStoreNames.contains('stock_items')) d.createObjectStore('stock_items', { keyPath: 'id' });
       if (!d.objectStoreNames.contains('stock_moves')) d.createObjectStore('stock_moves', { keyPath: 'id' }); // only the ones not uploaded yet
+      if (!d.objectStoreNames.contains('expenses')) d.createObjectStore('expenses', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('cash_counts')) d.createObjectStore('cash_counts', { keyPath: 'id' });
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const d = req.result;
+      d.onversionchange = () => { d.close(); location.reload(); }; // a newer version of the app (in another tab) needs to update the storage
+      resolve(d);
+    };
     req.onerror = () => reject(req.error);
   });
 }

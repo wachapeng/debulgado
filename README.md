@@ -1,6 +1,6 @@
 # Debulgado's Coffee Shop POS
 
-A point-of-sale web app with sales history and statistics, hosted on Vercel at
+A point-of-sale web app with sales history, statistics, inventory and simple accounting, hosted on Vercel at
 **https://debulgado.vercel.app**. Open the address on any laptop (or phone) and sell.
 Sales are saved on the device first, so it keeps working without internet and uploads
 everything when the connection comes back.
@@ -15,7 +15,7 @@ config.py                 settings for running on your own PC (online, use Verce
 database/
   debulgado_pos.sql       the MySQL database: tables, report views, and your menu
 app/                      the server, in Model-View-Controller form
-  models/                 read and write the database (orders, menu, shop, devices, backup)
+  models/                 read and write the database (orders, menu, shop, devices, stock, accounting, online orders, backup)
   controllers/            handle each request (sign-in, sync, backup download, pages)
   routes.py               which web address goes to which controller
   database.py             connects to MySQL
@@ -135,6 +135,33 @@ What happens by itself:
 
 If a version ever removes a file, the update notes will say which one to delete.
 
+## Accounting (money in and out)
+
+The **Accounting** screen shows the shop's money for the dates you pick (Today, 7 days, This month…).
+
+- **Sales (money in)** come in by themselves from the POS, split into Cash and GCash.
+- **Expenses (money out):** tap **Add expense** whenever the shop pays for something.
+  - Enter the amount, the day it was paid, what it was for (Ingredients & supplies, Rent, Electricity/water/internet, Salaries, Equipment & repairs, Other) and a short description.
+  - **Paid with:** *Drawer cash* (taken from the register), *GCash*, or *Other* (bank, or the owner's own money).
+  - Tap an expense to edit or delete it (asks for the manager PIN if one is set).
+  - **From Inventory:** when you record a delivery (Inventory → Update stock → **Received**), you can enter **Paid for it**. That amount is added as an expense ("Vanilla syrup: 2 bottles") by itself.
+- **Profit = sales − expenses.** It turns red and says **Loss** when expenses are higher.
+- **Count the cash** (end of day): enter the starting cash (change fund), then how many of each bill (₱1,000 … ₱20) and the coins.
+  - **Expected** = starting cash + cash sales − expenses paid from the drawer.
+  - It says **Exact**, **Short by ₱50** or **Over by ₱20**, and keeps the count with an optional note.
+  - The starting cash you used last time is filled in for you.
+  - A wrong count can be removed (manager PIN) and done again.
+- **Day by day:** a table of every day in the range with receipts, sales, cash, GCash, expenses, profit and the cash count.
+- **Download CSV** (opens in Excel or Google Sheets):
+  - **Day by day:** one row per day with sales, cash, GCash, expenses, profit and the cash count, plus a total.
+  - **Every sale and expense:** one row per receipt (money in) and per expense (money out), with totals and the profit.
+
+Good to know:
+- Expenses and cash counts are saved on the device first (they work offline) and sync to every device.
+- A cash count expects the sales other devices have synced. Let them sync before counting.
+- In CSV files, a name typed on a customer's phone that looks like a spreadsheet formula (`=…`) is written as plain text, so it can never run in Excel.
+- Database tables: `expenses`, `cash_counts`. Report view: `daily_accounts` (sales, expenses and profit per day).
+
 ## Inventory (stock and ingredients)
 
 The **Inventory** screen keeps track of what the shop buys and uses up: milk, coffee beans, cups, syrups…
@@ -144,16 +171,25 @@ The **Inventory** screen keeps track of what the shop buys and uses up: milk, co
    - For something with no barcode (a syrup you make), tap **This item has no barcode**.
    - Enter its name and the unit it's counted in (ml, g, pcs…), when to warn that it's running low, the cost of one unit (optional), and how many you have now.
    - Use small units: milk in ml, beans in g, cups in pcs.
+   - **Bought as** (optional): when you buy it in bottles, packs or boxes, say how much one holds.
+     Example: Vanilla syrup counted in **g**, bought as **1 bottle holds 1000 g**. Recipes still use grams (a latte = 20 g), and the stock also shows "= 3 bottles".
 2. **Connect products to their ingredients:** Menu → **Edit** a product, then **+ Add ingredient** (or **Scan to add**).
    - Enter how much one serving uses, for example Spanish Latte = 150 ml milk + 18 g beans + 1 cup.
    - Add-ons work the same way: Extra Shot = 18 g beans.
 3. **Selling takes stock off by itself.** Each paid sale subtracts its ingredients, add-ons included. Voiding a sale puts them back.
-4. **Update stock:** tap an item (or scan it on the Inventory screen with a USB scanner).
+4. **Scan to add one:** scanning an item that is already in the inventory (with **Scan**, **Add item**, or a USB scanner on the Inventory screen) adds one straight away: one bottle (1000 g) for the syrup, 1 for an item without a pack size.
+   - A big green notice shows what was added and the new stock, with a sound.
+   - **Undo** takes it back. **Other amount** takes it back and opens the update window to enter how many arrived.
+   - A barcode that isn't in the inventory yet asks whether to add it as a new item.
+5. **Update stock:** tap an item's row or **Update stock**.
+   - For items bought in packs, choose whether you're entering bottles or grams. "After saving" shows the result before you save.
    - **Received:** a delivery came in. Adds to the stock.
    - **Counted:** you counted it. Sets the stock to that number.
    - **Wasted:** spilled, expired or broken. Takes it off.
-   - **Recent changes** shows every sale, void, delivery and count for that item (needs the internet).
-5. **Running low:**
+   - **Received** also has **Paid for it (₱)**: fill it in and the delivery's cost goes to Accounting as an expense.
+   - **Recent changes** is always shown in the same window: every sale, void, delivery, scan and count for that item.
+     Changes made on this device that haven't uploaded yet show first, marked "not uploaded yet". The rest needs the internet.
+6. **Running low:**
    - Items at or below their warning level show **Low** or **Out**.
    - The Inventory menu item shows how many need attention.
    - POS cards show **Low stock** or **Out of stock** when an ingredient is running out. You can still sell them.
@@ -168,42 +204,81 @@ Good to know:
 
 1. **Print the order QR code:** on the POS, open **Online orders** (under the order ticket), then **Order QR code**, then **Print**.
    - You can also find it in **Settings → Online orders**.
-   - Put it on tables, the door, the counter or the menu board.
+   - Put it on tables, the counter or the menu board inside the shop.
    - It opens the menu on the customer's phone. There is no app to install.
-2. **The customer** picks drinks, enters their **name** (required), and taps **Send order**.
+   - The QR code holds the shop's secret key (`/order?k=...`). Opening `/order` without it only says "Scan to order".
+2. **30 minutes per scan:** scanning lets that phone order for 30 minutes. A countdown shows at the top ("24 min left").
+   - When it runs out, the page closes with **"Time's up. Scan the QR code again"**. Their cart is kept for when they scan.
+   - Reloading the page or sharing the link doesn't get around it: the key is removed from the address bar, and the server checks the time too.
+3. **The customer** picks drinks, enters their **name** (required), and taps **Send order**.
    The order goes straight to the POS.
-3. **The customer's phone shows the status:** Sent → At the cashier → Paid. A cancelled order shows that too.
-4. **On the POS** the **Online orders** bar lights up with the names, and a sound plays.
+4. **The customer's phone shows the status:** Sent → At the cashier → Paid. A cancelled or removed order shows that too.
+5. **On the POS** the **Online orders** bar lights up with the names, and a sound plays.
    - Tap the bar, then **Open in ticket** on an order. Its items land on the ticket with the customer's name.
    - Take payment as usual. The receipt, History and the CSV show the name.
    - **Put back** returns an order to the list without paying. **Cancel order** removes it.
-5. **Closing time:** untick **Taking phone orders** in the Online orders window. Customers then see that phone orders are closed.
+   - **Message:** the customer can add a note (up to 300 characters, e.g. "less ice"). It shows at the bottom of their order, and on the ticket. A long one is cut to two lines with **Show more**.
+6. **Timers:** each order shows how long it has waited (Waiting 3:25).
+   - After **7 minutes** without being opened, it moves to a folded section, **Waiting over 7 minutes**, at the bottom of the list. The bar shows "1 waiting over 7 min". Tap the section to open it.
+   - After **20 minutes** without being opened, it is removed. The customer's phone says the order was removed and to order again.
+   - An order already open on a ticket is never removed while you're serving it.
+   - The minutes are set in `app/models/online_model.py` (`LATE_MINUTES`, `EXPIRE_MINUTES`).
+7. **Spam:** a phone that sends **10 orders within 30 minutes** is treated as spam.
+   - All of that phone's unpaid orders are removed from the list at once, and the phone can't order for 24 hours. Its page says "Ordering is paused on this phone. Please order at the counter."
+   - On the POS, the bar says "1 blocked as spam" and an alert pops up.
+   - In the Online orders window they have their own red section, **Blocked as spam**: the phone, how many orders, the names used, and **Show the orders**.
+   - **Not spam: put the orders back** returns them to the list and lets the phone order again (for example a big group ordering on one phone).
+   - **Hide** removes the entry from the window; the phone stays blocked until its 24 hours are up.
+   - The numbers are in `app/models/online_model.py` (`SPAM_ORDERS`, `SPAM_MINUTES`, `BLOCK_HOURS`, `SESSION_MINUTES`).
+8. **A new QR code:** if a photo of the QR code gets shared outside the shop, open **Order QR code → New QR code** (manager PIN). The printed copies stop working; print the new one.
+9. **Closing time:** untick **Taking phone orders** in the Online orders window. Customers then see that phone orders are closed.
 
 Good to know:
 - Prices always come from the shop's menu on the server; a phone can't change them.
-- Anyone with the link can send an order. Orders are only paid at the counter, so a prank order costs nothing: cancel it.
-  To slow down abuse, one connection can send at most 30 orders in 10 minutes.
+- Orders are only paid at the counter, so a prank order costs nothing: cancel it.
+- Protection against pranks and spam, all checked on the server:
+  - the secret key in the QR code, and 30 minutes per scan;
+  - 10 orders from one phone in 30 minutes = spam (removed and blocked for a day);
+  - one internet connection can scan at most 60 times and send at most 30 orders in 10 minutes (shop Wi-Fi puts many customers behind one connection, so these are generous);
+  - each phone gets a random id in a cookie the page itself can't read. Someone who clears their browser data counts as a new phone, but still needs the QR code.
 - Online orders need the internet. Everything else on the POS still works offline.
 - **How fast orders show up:** about 1–2 seconds.
   - While a customer is choosing on their phone, the POS checks every 2 seconds (their page tells the server someone is ordering).
   - At other times it checks every 15 seconds, and once a minute when phone orders are closed.
   - It only checks while the POS is on screen.
   - Each check is one request to Vercel (the free plan includes 1,000,000 a month). Close phone orders when the shop is closed.
-- The customer page is at **https://debulgado.vercel.app/order**.
+- The customer page is **https://debulgado.vercel.app/order?k=…** (the full address, with the key, is under the QR code in the Order QR code window).
 
 ## The database
 
 - **`database/debulgado_pos.sql`** is the MySQL database file.
-  - Tables: `orders`, `order_items`, `order_item_addons`, `online_orders`, `stock_items`, `recipe_lines`, `stock_moves`, `categories`, `products`, `addons`, `addon_categories`, `shop_settings`, `devices`, `app_settings`.
-  - Report views: `daily_sales` and `product_sales`.
+  - Tables: `orders`, `order_items`, `order_item_addons`, `online_orders`, `online_sessions`, `online_blocks`, `stock_items`, `recipe_lines`, `stock_moves`, `expenses`, `cash_counts`, `categories`, `products`, `addons`, `addon_categories`, `shop_settings`, `devices`, `app_settings`.
+  - Report views: `daily_sales`, `daily_accounts` (sales, expenses and profit per day) and `product_sales`.
   - It also includes the starting menu.
   - **phpMyAdmin / XAMPP:** create a database, open it, use **Import**, and choose this file.
 - **Your live data as a file:** Settings → **Download database (.sql)**.
 - **Browse the live data:** TiDB Cloud has a **SQL Editor** where you can run, for example,
-  `SELECT * FROM daily_sales;` against the `debulgado` database.
+  `SELECT * FROM daily_sales;` or `SELECT * FROM daily_accounts ORDER BY day DESC;` against the `debulgado` database.
 - Money is stored in pesos with 2 decimals. Order times are the shop's local time.
-- **Updating from an older version:** a database made by an older version gets the new parts (the `online_orders` and inventory tables, `products.image`, `orders.customer_name`, `categories.color`) added automatically the next time the app starts. Nothing is deleted.
+- **Updating from an older version:** a database made by an older version gets the new parts (the online order, QR session, spam, inventory and accounting tables, the `daily_accounts` view, and new columns such as `online_orders.customer_id`) added automatically the next time the app starts. Nothing is deleted.
+- The order QR key is kept in `app_settings` (`order_key`). QR scans (`online_sessions`) and spam blocks (`online_blocks`) are short-lived and left out of the downloaded backup.
 - The shop password is stored only as a secure hash, never as plain text.
+
+**Clearing the test data before opening** (TiDB SQL Editor: paste, press Ctrl+A, then run):
+```sql
+DELETE FROM order_item_addons;
+DELETE FROM order_items;
+DELETE FROM orders;
+DELETE FROM online_orders;
+DELETE FROM online_sessions;
+DELETE FROM online_blocks;
+DELETE FROM expenses;
+DELETE FROM cash_counts;
+DELETE FROM devices;
+```
+- This keeps the menu, the inventory items and the shop password. Every device is signed out.
+- Also clear the site data on each laptop and phone (browser settings → site data for debulgado.vercel.app), or their old test sales upload again when they sign in.
+- To also start the stock from zero: `DELETE FROM stock_moves; UPDATE stock_items SET quantity = 0;`
 
 **Using a different MySQL host** (Aiven, a school server…):
 - Put its details in the same five variables.
@@ -229,7 +304,7 @@ The Android app code is left out of this version for now. The POS works in the p
 
 - Receipts are not BIR official receipts.
 - The senior/PWD discount is a plain percentage of the order; VAT-exemption rules are not modeled.
-- The manager PIN (Settings → Shop) protects voids, menu changes and shop details on every device.
+- The manager PIN (Settings → Shop) protects voids, menu changes, shop details, editing or deleting expenses, removing cash counts, and making a new order QR code, on every device.
 - On your own PC without internet hosting:
   1. `pip install -r requirements.txt`
   2. `python index.py`

@@ -49,20 +49,23 @@ def save_item(db, counter, raw):
     if existing and existing['updated_at'] >= updated_at:
         return False
     low = quantity(raw.get('low_level')) or Decimal('0')
-    values = [name, text(raw.get('barcode'), 64), text(raw.get('unit'), 16, 'pcs'), str(max(low, Decimal('0'))),
-              maybe_pesos(raw.get('cost')), 0 if raw.get('active') in (0, False, '0') else 1, updated_at, counter.next()]
+    pack = quantity(raw.get('pack_size'))
+    pack = str(pack) if pack is not None and pack > 0 else None
+    values = [name, text(raw.get('barcode'), 64), text(raw.get('unit'), 16, 'pcs'), text(raw.get('pack_name'), 20) if pack else None, pack,
+              str(max(low, Decimal('0'))), maybe_pesos(raw.get('cost')), 0 if raw.get('active') in (0, False, '0') else 1, updated_at, counter.next()]
     if existing:
-        db.run('UPDATE stock_items SET name = ?, barcode = ?, unit = ?, low_level = ?, cost = ?, active = ?, updated_at = ?, seq = ? WHERE id = ?',
-               *values, item_id)
+        db.run('UPDATE stock_items SET name = ?, barcode = ?, unit = ?, pack_name = ?, pack_size = ?, low_level = ?, cost = ?, active = ?, updated_at = ?, seq = ? '
+               'WHERE id = ?', *values, item_id)
     else:
-        db.run('INSERT INTO stock_items (name, barcode, unit, low_level, cost, active, updated_at, seq, id, quantity) '
-               'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)', *values, item_id)
+        db.run('INSERT INTO stock_items (name, barcode, unit, pack_name, pack_size, low_level, cost, active, updated_at, seq, id, quantity) '
+               'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)', *values, item_id)
     return True
 
 
 def changes_since(db, since, upto):
     rows = db.all('SELECT * FROM stock_items WHERE seq > ? AND seq <= ? ORDER BY seq', since, upto)
     return [{'id': r['id'], 'name': r['name'], 'barcode': r['barcode'], 'unit': r['unit'], 'quantity': _num(r['quantity']),
+             'pack_name': r.get('pack_name'), 'pack_size': _num(r.get('pack_size')),
              'low_level': _num(r['low_level']), 'cost': to_centavos(r['cost']), 'active': int(r['active']),
              'updated_at': r['updated_at'], 'seq': r['seq']} for r in rows]
 

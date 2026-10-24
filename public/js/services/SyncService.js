@@ -10,6 +10,7 @@ import * as Menu from '../models/MenuModel.js';
 import * as Orders from '../models/OrderModel.js';
 import * as Shop from '../models/ShopModel.js';
 import * as Stock from '../models/InventoryModel.js';
+import * as Accounts from '../models/AccountingModel.js';
 
 const BATCH = 100; // orders per upload (keeps each request small and quick)
 const MENU_BUDGET = 2_000_000; // characters of menu rows per upload; product photos are sent over several rounds if needed
@@ -56,7 +57,8 @@ export async function run() {
     for (let round = 0; round < 500; round++) {
       const orders = await Orders.pending(BATCH);
       const menu = menuPush();
-      const push = { orders, ...menu.push, stock_items: Stock.pendingItems(), stock_moves: Stock.pendingMoves() };
+      const push = { orders, ...menu.push, stock_items: Stock.pendingItems(), stock_moves: Stock.pendingMoves(),
+        expenses: Accounts.pendingExpenses(), cash_counts: Accounts.pendingCounts() };
       if (round === 0) push.shop = Shop.pending();
       const body = { device: prefs.deviceName, since, push };
       // 15 seconds, plus 1 second for every 100 KB to upload (product photos), so a dead connection is noticed quickly.
@@ -65,8 +67,10 @@ export async function run() {
       await Orders.markUploaded(orders);
       for (const t of Menu.TABLES) await Menu.markUploaded(t, push[t]);
       await Stock.markUploaded(push.stock_items, push.stock_moves);
+      await Accounts.markUploaded(push.expenses, push.cash_counts);
       if (round === 0) await Shop.markUploaded(push.shop);
       await Stock.merge(data.pull.stock_items);
+      await Accounts.merge(data.pull.expenses, data.pull.cash_counts);
       for (const t of Menu.TABLES) await Menu.merge(t, data.pull[t]);
       await Shop.merge(data.pull.shop);
       await Orders.merge(data.pull.orders);
@@ -97,6 +101,7 @@ export async function run() {
 export async function startFresh() {
   await setMeta('cursor', 0);
   await Orders.markAllForUpload(); await Menu.markAllForUpload(); await Shop.markAllForUpload(); await Stock.markAllForUpload();
+  await Accounts.markAllForUpload();
 }
 
 /** Try now. networkChanged: the browser says the internet is back, so an upload still waiting

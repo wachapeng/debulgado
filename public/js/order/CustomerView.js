@@ -6,7 +6,8 @@ import { categoryColor } from '../core/colors.js';
 export const layout = () => `
   <header class="c-head">
     <img class="brand-mark" src="/icons/icon.svg" alt="" width="40" height="40">
-    <div><div class="c-shop" data-shop>Coffee shop</div><div class="c-sub">Order here, then pay at the counter</div></div>
+    <div class="c-head-text"><div class="c-shop" data-shop>Coffee shop</div><div class="c-sub">Order here, then pay at the counter</div></div>
+    <div class="c-timer" data-timer hidden role="timer" aria-live="off"></div>
   </header>
   <main class="c-main">
     <div data-notice></div>
@@ -16,7 +17,36 @@ export const layout = () => `
   <button class="c-cart-bar hidden" data-cart-bar></button>
   <div class="sheet-back" data-sheet-back></div>
   <section class="c-sheet" data-sheet aria-label="Your order"></section>
-    <section class="c-done hidden" data-done aria-live="polite"></section>`;
+  <section class="c-done hidden" data-done aria-live="polite"></section>
+  <section class="c-gate hidden" data-gate aria-live="polite"></section>`;
+
+/** "24 min left" (seconds in the last minute). */
+export function timerHtml(ms) {
+  const s = Math.ceil(ms / 1000);
+  return `${ICON.clock}<span>${s > 60 ? `${Math.ceil(s / 60)} min left` : `${s}s left`}</span>`;
+}
+
+const GATES = {
+  scan: ['qr', 'Scan to order', 'Scan the QR code on your table or at the counter with your phone’s camera.'],
+  invalid: ['bad', 'This QR code no longer works', 'The shop has a new QR code. Scan the one on your table or at the counter.'],
+  expired: ['clock', 'Time’s up', 'Ordering is open for {min} minutes after you scan. Scan the QR code again to keep ordering.'],
+  blocked: ['bad', 'Ordering is paused on this phone', ''],
+  error: ['bad', 'Couldn’t start ordering', ''],
+};
+/** A full screen that stops ordering: scan first, time is up, or blocked. */
+export function gateHtml(kind, { text = '', minutes = 30, cartCount = 0, sent = null, canRetry = false } = {}) {
+  const [icon, title, body] = GATES[kind] || GATES.scan;
+  const waiting = sent && sent.status === 'waiting';
+  return `<div class="c-gate-card">
+    <div class="c-gate-icon ${icon === 'bad' ? 'bad' : ''}">${icon === 'bad' ? '!' : ICON[icon]}</div>
+    <h1>${esc(title)}</h1>
+    <p>${esc(text || body.replace('{min}', minutes))}</p>
+    ${kind === 'scan' ? `<p class="muted small">Each scan lets you order for ${minutes} minutes.</p>` : ''}
+    ${(kind === 'scan' || kind === 'expired') && cartCount ? `<p class="muted small">Your ${cartCount} item${cartCount === 1 ? ' is' : 's are'} kept for when you scan.</p>` : ''}
+    ${canRetry ? '<button class="btn primary lg" data-retry-scan>Try again</button>' : ''}
+    ${waiting ? `<button class="btn ${canRetry ? 'soft' : 'primary'} lg" data-gate-status>See your order’s status</button>` : ''}
+  </div>`;
+}
 
 export const noticeHtml = ({ open, error, sent }) => [
   error ? `<div class="c-notice bad">${esc(error)} <button class="link" data-retry>Try again</button></div>` : '',
@@ -49,7 +79,7 @@ export function gridHtml(products, { counts, categoryName, colorOf, headings }) 
 
 export const cartBarHtml = (n, sum) => `<span>View your order · ${n} item${n === 1 ? '' : 's'}</span><b>${peso(sum)}</b>`;
 
-export function sheetHtml({ lines, sum, service, name, addonsFor, open }) {
+export function sheetHtml({ lines, sum, service, name, note, addonsFor, open }) {
   return `
     <div class="c-sheet-head"><h2>Your order</h2><button class="x" data-close-sheet aria-label="Close">×</button></div>
     <div class="lines">${lines.length ? lines.map((l, i) => {
@@ -65,6 +95,8 @@ export function sheetHtml({ lines, sum, service, name, addonsFor, open }) {
       <div class="seg wide" role="group" aria-label="Dine-in or take-out"><button data-service="dine-in" class="${service === 'dine-in' ? 'on' : ''}">Dine-in</button><button data-service="take-out" class="${service === 'take-out' ? 'on' : ''}">Take-out</button></div>
       <label class="f c-name"><span>Your name <span class="req">(required)</span></span>
         <input data-name value="${esc(name)}" maxlength="40" autocomplete="given-name" placeholder="So the cashier knows it's yours" enterkeyhint="done"></label>
+      <label class="f c-note"><span>Message for the shop <span class="req">(optional)</span></span>
+        <textarea data-note maxlength="300" rows="2" placeholder="e.g. less ice, extra hot, no sugar">${esc(note || '')}</textarea></label>
       <p class="error-text hidden" data-name-error>Enter your name, so the cashier knows whose order it is.</p>
       <div class="totals"><div class="grand"><span>Total</span><span>${peso(sum)}</span></div></div>
       <button class="btn primary lg c-pay" data-send ${lines.length && open !== false ? '' : 'disabled'}>${ICON.send}<span>Send order${lines.length ? ' · ' + peso(sum) : ''}</span></button>
@@ -77,7 +109,9 @@ const STATUS = {
   at_counter: ['wait', 'The cashier is getting your order ready to pay'],
   paid: ['good', 'Paid. Thank you!'],
   cancelled: ['bad', 'The shop cancelled this order. Please ask at the counter.'],
+  expired: ['bad', 'This order waited 20 minutes without being paid, so it was removed. Please order again or ask at the counter.'],
   gone: ['bad', 'This order is no longer in the shop’s list. Please ask at the counter.'],
+  spam: ['bad', 'Too many orders came from this phone, so they were removed. Please order at the counter.'],
 };
 /** Sent → At the cashier → Paid, with the steps done so far filled in. */
 const stepsHtml = n => `<ol class="c-steps" aria-label="Order status">${['Sent', 'At the cashier', 'Paid'].map((label, i) =>
@@ -87,16 +121,17 @@ const itemLine = i => `${i.qty > 1 ? i.qty + '× ' : ''}${esc(i.name)}${i.addons
 export function doneHtml(o) {
   const key = o.status === 'waiting' && o.at_counter ? 'at_counter' : STATUS[o.status] ? o.status : 'waiting';
   const [kind, label] = STATUS[key];
-  const finished = ['paid', 'cancelled', 'gone'].includes(o.status);
+  const finished = ['paid', 'cancelled', 'gone', 'expired', 'spam'].includes(o.status);
   return `<div class="c-done-card">
     <div class="c-done-icon ${kind}">${kind === 'good' ? ICON.check : kind === 'bad' ? '!' : ICON.bell}</div>
-    <h1>${o.status === 'paid' ? 'Paid!' : finished ? 'Order not sent' : 'Order sent!'}</h1>
+    <h1>${o.status === 'paid' ? 'Paid!' : ['expired', 'spam'].includes(o.status) ? 'Order removed' : o.status === 'cancelled' ? 'Order cancelled' : finished ? 'Order not found' : 'Order sent!'}</h1>
     ${o.status === 'paid' ? `<p>Your order is being made${o.receipt_no ? `. Receipt <b>${esc(o.receipt_no)}</b>` : ''}.</p>`
       : finished ? '' : '<p>Your order is on the cashier\'s screen. Go to the counter, say your name and pay:</p>'}
     <div class="c-done-name">${esc(o.name)}</div>
-    ${o.status === 'cancelled' || o.status === 'gone' ? '' : stepsHtml(o.status === 'paid' ? 3 : key === 'at_counter' ? 2 : 1)}
+    ${['cancelled', 'gone', 'expired', 'spam'].includes(o.status) ? '' : stepsHtml(o.status === 'paid' ? 3 : key === 'at_counter' ? 2 : 1)}
     <div class="c-status ${kind}" data-status>${kind === 'wait' ? '<i class="dot"></i>' : ''}${esc(label)}</div>
     <div class="c-done-items">${o.items.map(i => `<div>${itemLine(i)}</div>`).join('')}
+      ${o.note ? `<div class="c-done-note">“${esc(o.note)}”</div>` : ''}
       <div class="c-done-total"><span>${o.service === 'take-out' ? 'Take-out' : 'Dine-in'} · ${o.status === 'paid' ? 'Paid' : 'To pay at the counter'}</span><b>${peso(o.total)}</b></div></div>
     <button class="btn ${finished ? 'primary' : 'soft'} lg" data-new-order>${finished ? 'Start a new order' : 'Back to the menu'}</button>
   </div>`;

@@ -20,6 +20,10 @@ export async function load() {
 export function quantity(item) {
   return round((item.quantity || 0) + cache.moves.filter(m => m.item_id === item.id).reduce((s, m) => s + m.change, 0));
 }
+/** How it is bought, if set: { name: 'bottle', size: 1000 } (1000 of the item's unit per bottle). */
+export const packOf = item => (item?.pack_size > 0 ? { name: item.pack_name || 'pack', size: item.pack_size } : null);
+/** What one scan of the item adds: one pack, or one unit. */
+export const scanAmount = item => packOf(item)?.size || 1;
 export const level = item => { const q = quantity(item); return q <= 0 ? 'out' : q <= (item.low_level || 0) ? 'low' : 'ok'; };
 
 export function items({ activeOnly = false } = {}) {

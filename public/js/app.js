@@ -9,12 +9,14 @@ import { applyTheme, enableTooltips } from './core/ui.js';
 import * as Menu from './models/MenuModel.js';
 import * as Shop from './models/ShopModel.js';
 import * as Stock from './models/InventoryModel.js';
+import * as Accounts from './models/AccountingModel.js';
 import * as Sync from './services/SyncService.js';
 import * as Layout from './views/LayoutView.js';
 import * as Auth from './controllers/AuthController.js';
 import * as Pos from './controllers/PosController.js';
 import * as History from './controllers/HistoryController.js';
 import * as Stats from './controllers/StatsController.js';
+import * as AccountingScreen from './controllers/AccountingController.js';
 import * as MenuScreen from './controllers/MenuController.js';
 import * as InventoryScreen from './controllers/InventoryController.js';
 import * as Settings from './controllers/SettingsController.js';
@@ -24,6 +26,7 @@ const SCREENS = {
   pos: { label: 'POS / Billing', short: 'Order', icon: 'pos', ctl: Pos },
   history: { label: 'History', short: 'History', icon: 'history', ctl: History },
   stats: { label: 'Statistics', short: 'Stats', icon: 'stats', ctl: Stats },
+  accounting: { label: 'Accounting', short: 'Accounts', icon: 'wallet', ctl: AccountingScreen },
   menu: { label: 'Menu', short: 'Menu', icon: 'menu', ctl: MenuScreen },
   inventory: { label: 'Inventory', short: 'Stock', icon: 'box', ctl: InventoryScreen },
   settings: { label: 'Settings', short: 'Settings', icon: 'settings', ctl: Settings },
@@ -88,7 +91,7 @@ async function start() {
   applyTheme();
   const root = document.getElementById('app');
   try {
-    await Promise.all([Menu.load(), Shop.load(), Stock.load()]);
+    await Promise.all([Menu.load(), Shop.load(), Stock.load(), Accounts.load()]);
   } catch (e) {
     root.innerHTML = `<div class="auth"><div class="auth-card"><b>This browser is blocking on-device storage.</b>
       <p class="muted">Private or incognito windows can do this. Open the POS in a normal window, or install it as an app.</p></div></div>`;
