@@ -7,6 +7,7 @@ import * as Shop from '../models/ShopModel.js';
 import { on } from '../core/bus.js';
 import { prefs, setPref, screenState } from '../core/prefs.js';
 import { celebrate, fail, confirmBox, modal, toast } from '../core/ui.js';
+import { EDIT as EDIT_CASHIERS } from '../views/components/cashiers.js';
 import * as Online from '../models/OnlineModel.js';
 import * as Stock from '../models/InventoryModel.js';
 import * as OnlineView from '../views/OnlineView.js';
@@ -26,15 +27,15 @@ export function mount(el) {
   el.innerHTML = View.layout();
   $('[data-search]').value = ui.q;
   bind();
-  renderAll();
+  renderAll(); renderDuty();
   refreshNumber();
   on('menu', renderAll);
-  on('shop', renderTicket);
+  on('shop', () => { renderTicket(); renderDuty(); }); // the cashier list can change on another device
   on('orders', refreshNumber);
   on('online', renderOnline);
   setInterval(renderOnline, 15000); // orders move to "waiting over 7 min" as time passes
   on('inventory', () => renderGrid()); // low / out-of-stock tags
-  on('prefs', k => { if (['cardSize', 'favorites', 'posView'].includes(k)) { renderViews(); renderCats(); renderGrid(); } if (k === 'prefix') refreshNumber(); });
+  on('prefs', k => { if (['cardSize', 'favorites', 'posView'].includes(k)) { renderViews(); renderCats(); renderGrid(); } if (k === 'prefix') refreshNumber(); if (k === 'cashier') renderDuty(); });
   document.addEventListener('keydown', e => {
     if (visible && e.key === '/' && !/input|textarea|select/i.test(document.activeElement.tagName)) { e.preventDefault(); $('[data-search]').focus(); }
   });
@@ -74,6 +75,13 @@ async function refreshNumber() {
 
 // ---------- rendering ----------
 function renderAll() { renderViews(); renderCats(); renderGrid(); renderTicket(); renderOnline(); }
+/** "Cashier on duty" in the header: the names from Settings → Cashiers; the choice is saved on this device. */
+function renderDuty() {
+  const sel = $('[data-duty]'); if (!sel) return;
+  sel.innerHTML = View.cashierOptionsHtml(Shop.get().cashiers || [], prefs.cashier, true);
+  sel.value = prefs.cashier || '';
+  $('[data-duty-wrap]').classList.toggle('none', !prefs.cashier);
+}
 function renderOnline() {
   const s = Online.state, off = s.receiving === false; // off: this device doesn't receive online orders
   const waiting = off ? 0 : Online.live().filter(o => o.id !== cart.online?.id && !Online.isLate(o)).length;
@@ -303,6 +311,17 @@ function openPayment() {
 function bind() {
   $('[data-search]').addEventListener('input', e => { ui.q = e.target.value; ui.save(); renderGrid(); });
   $('[data-views]').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b && b.dataset.view !== prefs.posView) setPref('posView', b.dataset.view); });
+  $('[data-duty]').addEventListener('change', e => {
+    const v = e.target.value;
+    if (v === EDIT_CASHIERS) { // "Edit the cashier list…": open Settings → Cashiers
+      e.target.value = prefs.cashier || '';
+      location.hash = '#/settings';
+      setTimeout(() => { const s = document.getElementById('cashiers'); s?.scrollIntoView({ behavior: 'smooth', block: 'center' }); s?.querySelector('[data-new-cashier]')?.focus({ preventScroll: true }); }, 60);
+      return;
+    }
+    setPref('cashier', v);
+    toast(v ? `Cashier on duty: ${v}` : 'No cashier on duty', 'good');
+  });
   $('[data-cats]').addEventListener('click', e => { const c = e.target.closest('[data-cat]'); if (c) { ui.cat = c.dataset.cat; ui.save(); renderCats(); renderGrid(); } });
   const grid = $('[data-grid]');
   grid.addEventListener('click', e => {

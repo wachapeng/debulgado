@@ -30,6 +30,7 @@ ROUTES = [
     ('/api/public/session',          'POST',  public_controller.start_session),
     ('/api/public/hello',            'POST',  public_controller.hello),
     ('/api/public/orders',           'POST',  public_controller.create_order),
+    ('/api/public/orders/status',    'POST',  public_controller.order_statuses),
     ('/api/public/orders/<order_id>', 'GET',  public_controller.order_status),
 ]
 

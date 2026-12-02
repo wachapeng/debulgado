@@ -34,6 +34,7 @@ KEEP_DAYS = 30        # online orders older than this are deleted (the sales the
 BUSY_LIMIT = 60       # waiting orders in the last hour before new ones are refused
 
 SESSION_MINUTES = 30      # one scan of the QR code lets the phone order for this long
+MAX_WAITING = 5           # orders one phone can have waiting at the same time (paid, cancelled or removed ones don't count)
 SPAM_ORDERS = 10          # this many orders from one phone...
 SPAM_MINUTES = 30         # ...within this many minutes is spam: its unpaid orders are removed and the phone is blocked
 BLOCK_HOURS = 24          # how long a phone stays blocked
@@ -372,6 +373,9 @@ def create(db, body):
     note = re.sub(r'[ \t]+', ' ', re.sub(r'\n{3,}', '\n\n', str(body.get('note') or '').replace('\r', ''))).strip()[:MAX_NOTE] or None
     if not name:
         raise Refused('Enter your name, so the cashier knows whose order it is.', 400, need_name=True)
+    if waiting_count(db, customer_id) >= MAX_WAITING:
+        raise Refused(f'You already have {MAX_WAITING} orders waiting. Pay for them at the counter before sending another.',
+                      429, too_many_waiting=True, max_waiting=MAX_WAITING)
     items = _priced_items(db, body.get('items'))
     busy = db.one("SELECT COUNT(*) AS n FROM online_orders WHERE status = 'waiting' AND created_at >= ?", _iso_hours_ago(1))['n']
     if busy >= BUSY_LIMIT:
@@ -402,6 +406,12 @@ def create(db, body):
     return customer_view(db.one('SELECT * FROM online_orders WHERE id = ?', order_id), with_secret=True)
 
 
+def waiting_count(db, customer_id):
+    """Orders this phone has waiting right now (not paid, cancelled or removed, and not past 20 minutes unopened)."""
+    return db.one("SELECT COUNT(*) AS n FROM online_orders WHERE customer_id = ? AND status = 'waiting' "
+                  'AND (opened_by IS NOT NULL OR created_at >= ?)', customer_id, _iso_hours_ago(EXPIRE_MINUTES / 60))['n']
+
+
 def customer_view(row, with_secret=False, receipt_no=None):
     view = {'id': row['id'], 'name': row['customer_name'], 'note': row.get('note'), 'service': row['service'], 'items': json.loads(row['items']),
             'item_count': row['item_count'], 'total': to_centavos(row['total']), 'status': row['status'],
@@ -412,15 +422,42 @@ def customer_view(row, with_secret=False, receipt_no=None):
     return view
 
 
+def _same_secret(given, saved):
+    # compared as bytes, so a key with odd characters is just wrong, not an error
+    return secrets.compare_digest(str(given or '').encode(), str(saved or '').encode())
+
+
 def status_for_customer(db, order_id, secret):
     row = db.one('SELECT * FROM online_orders WHERE id = ?', text(order_id, 64))
-    if not row or not secrets.compare_digest(str(secret or ''), row['secret']):
+    if not row or not _same_secret(secret, row['secret']):
         return None
     if _overdue(row):
         row = {**row, 'status': 'expired'}  # the phone sees it at once; the cleanup marks it in the database
         expire_old(db)
     sale = db.one('SELECT order_no FROM orders WHERE id = ?', row['order_id']) if row['order_id'] else None
     return customer_view(row, receipt_no=sale['order_no'] if sale else None)
+
+
+def statuses_for_customer(db, wanted):
+    """The status of several orders from one phone, in one go (the phone keeps each order's secret).
+    wanted: [{'id': ..., 'key': ...}]. Orders that don't exist or whose secret is wrong come back as 'gone'."""
+    pairs = [(text(w.get('id'), 64), str(w.get('key') or '')) for w in wanted if isinstance(w, dict)][:10]
+    ids = [i for i, _ in pairs if i]
+    rows = {r['id']: r for r in db.all(f"SELECT * FROM online_orders WHERE id IN ({', '.join('?' for _ in ids)})", *ids)} if ids else {}
+    sale_ids = [r['order_id'] for r in rows.values() if r.get('order_id')]
+    sales = {s['id']: s['order_no'] for s in db.all(f"SELECT id, order_no FROM orders WHERE id IN ({', '.join('?' for _ in sale_ids)})", *sale_ids)} if sale_ids else {}
+    out, overdue = [], False
+    for order_id, key in pairs:
+        row = rows.get(order_id)
+        if not row or not _same_secret(key, row['secret']):
+            out.append({'id': order_id, 'status': 'gone'})
+            continue
+        if _overdue(row):
+            row, overdue = {**row, 'status': 'expired'}, True
+        out.append(customer_view(row, receipt_no=sales.get(row.get('order_id'))))
+    if overdue:
+        expire_old(db)
+    return out
 
 
 # ---------- what the POS sees and does ----------

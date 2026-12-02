@@ -130,6 +130,12 @@ Open **Deployments**, click **⋯** on the newest one, then **Redeploy**.
 - **Menu → Products → Go to:** a row of category chips, each with its number of products, stays at the top while you scroll.
   - Tap one to jump straight to that category.
   - The chip of the category on screen lights up blue as you scroll.
+- **Cashier on duty:** a dropdown at the top of the POS, next to the heading.
+  - Pick who is at the counter. Each sale saves that name, so receipts, History and Statistics show who rang it up.
+  - The names come from **Settings → Cashiers**: type a name and tap **Add**; **×** removes one. The list is shared by all devices (with a manager PIN set, changing it asks for the PIN).
+  - Who is on duty is chosen on each device, so two counters can have two cashiers. It is also in Settings → This device.
+  - **Edit the cashier list…** at the bottom of the dropdown opens Settings → Cashiers.
+- **Statistics → Best sellers** shows the top 15. **Show all** adds the rest to the same table (rank, bar, quantity and sales on every row); **Show the top 15 only** folds it back. Each device remembers the choice.
 - **Removing items:** **Remove** asks first. To remove several, tap **Select** on the ticket, tick the items, then **Delete**.
 - **Settings → Download database (.sql):** the whole shop database as a MySQL file.
   Import it into phpMyAdmin or XAMPP, or keep it as a backup.
@@ -244,6 +250,9 @@ Good to know:
 3. **The customer** picks drinks, enters their **name** (required), and taps **Send order**.
    The order goes straight to the POS.
 4. **The customer's phone shows the status:** Sent → At the cashier → Paid. A cancelled or removed order shows that too.
+   - **Several orders from one phone** (for example one per person in a group): the phone lists all of them, newest first, each with its own status. **Back to the menu** keeps them; a green note on the menu ("You have 3 orders with the cashier") leads back to the list.
+   - **At most 5 orders waiting per phone.** With 5 waiting, **Send order** is greyed out with the reason under it. Once one is paid or cancelled, the phone can send another. The server checks this too (`MAX_WAITING` in `app/models/online_model.py`).
+   - All of a phone's waiting orders are checked in one request, so more orders don't mean more requests.
 5. **On the POS** the **Online orders** bar lights up with the names, and a sound plays.
    - Tap the bar, then **Open in ticket** on an order. Its items land on the ticket with the customer's name.
    - Take payment as usual. The receipt, History and the CSV show the name.
@@ -272,6 +281,7 @@ Good to know:
 - Orders are only paid at the counter, so a prank order costs nothing: cancel it.
 - Protection against pranks and spam, all checked on the server:
   - the secret key in the QR code, and 30 minutes per scan;
+  - at most 5 orders waiting at a time from one phone;
   - 10 orders from one phone in 30 minutes = spam (removed and blocked for a day);
   - one internet connection can scan at most 60 times and send at most 30 orders in 10 minutes (shop Wi-Fi puts many customers behind one connection, so these are generous);
   - each phone gets a random id in a cookie the page itself can't read. Someone who clears their browser data counts as a new phone, but still needs the QR code.
@@ -321,7 +331,7 @@ Good habits:
 - **Browse the live data:** TiDB Cloud has a **SQL Editor** where you can run, for example,
   `SELECT * FROM daily_sales;` or `SELECT * FROM daily_accounts ORDER BY day DESC;` against the `debulgado` database.
 - Money is stored in pesos with 2 decimals. Order times are the shop's local time.
-- **Updating from an older version:** a database made by an older version gets the new parts (the online order, QR session, spam, inventory and accounting tables, the `daily_accounts` view, and new columns such as `online_orders.customer_id`) added automatically the next time the app starts. Nothing is deleted.
+- **Updating from an older version:** a database made by an older version gets the new parts (the online order, QR session, spam, inventory and accounting tables, the `daily_accounts` view, and new columns such as `online_orders.customer_id` and `shop_settings.cashiers`) added automatically the next time the app starts. Nothing is deleted.
   - The database then remembers which version its tables are at (`schema_signature` in `app_settings`), so each new server instance checks that one row instead of every table and column. A downloaded backup leaves this row out, so a restored database is checked once in full.
 - The order QR key is kept in `app_settings` (`order_key`). QR scans (`online_sessions`) and spam blocks (`online_blocks`) are short-lived and left out of the downloaded backup.
 - The shop password is stored only as a secure hash, never as plain text.

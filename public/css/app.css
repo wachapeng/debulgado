@@ -455,6 +455,9 @@ tr.click:hover td { background: var(--surface-2); }
 .bar-row .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .track { height: 14px; background: var(--surface-2); border: 2px solid var(--edge); border-radius: 6px; overflow: hidden; }
 .fill { height: 100%; background: var(--chart); min-width: 2px; box-shadow: 2px 0 0 var(--edge); }
+/* Best sellers: the top 15, and "Show all" adds the rest to the same table */
+.best-table .best-bar { width: 28%; }
+.best-more { display: flex; justify-content: center; margin-top: 12px; }
 .bar-row .val { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bar-row .val small { color: var(--muted); margin-left: 6px; font-weight: 500; }
 .highlights { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
@@ -704,6 +707,16 @@ input.invalid { border-color: var(--bad); box-shadow: 3px 3px 0 var(--bad); }
 .c-done-total { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; border-top: 2px dashed color-mix(in srgb, var(--edge) 25%, transparent); margin-top: 6px; padding-top: 8px; color: var(--muted); }
 .c-done-total b { font-size: 21px; font-weight: 800; color: var(--ink); }
 .c-done .btn { width: 100%; margin-top: 10px; }
+/* Several orders from one phone (up to 5 waiting): each is its own card, newest first */
+.c-orders { display: grid; gap: 14px; width: 100%; }
+.c-order { display: grid; justify-items: center; gap: 10px; width: 100%; min-width: 0; }
+.c-orders.many .c-order { background: var(--surface); border: 2px solid var(--edge); border-radius: 14px; padding: 14px 14px 12px; box-shadow: var(--sh-3); }
+.c-orders.many .c-done-name { font-size: 28px; }
+.c-orders.many .c-done-items { background: none; border: 0; border-top: 2px dashed color-mix(in srgb, var(--edge) 25%, transparent); border-radius: 0; box-shadow: none; padding: 10px 0 0; margin-top: 0; }
+.c-orders.many .c-order.finished { box-shadow: var(--sh-1); opacity: .78; }
+.c-orders-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; margin-top: 8px; text-align: left; }
+.c-orders-head span { font-family: var(--sans); font-size: 14px; font-weight: 800; color: var(--muted); }
+.c-full { margin: 0; padding: 11px 14px; border-radius: 12px; background: var(--warn-bg); color: var(--warn); border: 2px solid color-mix(in srgb, currentColor 45%, transparent); font-weight: 700; font-size: 14px; }
 .c-gate { position: fixed; inset: 0; z-index: 80; background: var(--bg); overflow-y: auto; display: grid; place-items: center; padding: calc(24px + var(--safe-t)) 22px calc(24px + var(--safe-b)); }
 .c-gate-card { width: min(420px, 100%); display: grid; justify-items: center; gap: 12px; text-align: center; }
 .c-gate-icon { width: 86px; height: 86px; border-radius: 22px; display: grid; place-items: center; background: var(--latte); color: var(--primary); border: 2px solid var(--edge); box-shadow: var(--sh-4); font-size: 38px; font-weight: 800; }
@@ -737,6 +750,22 @@ input.invalid { border-color: var(--bad); box-shadow: 3px 3px 0 var(--bad); }
 .range-select { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .select-wrap { display: grid; gap: 6px; min-width: 0; }
 .select-wrap > span { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 800; }
+/* "Cashier on duty" in the POS header */
+.duty { width: 240px; max-width: 100%; }
+.select-wrap > .duty-box { position: relative; display: block; font-size: 15px; text-transform: none; letter-spacing: normal; font-weight: 400; color: var(--ink); }
+.duty-box svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--primary); pointer-events: none; }
+:root[data-theme="dark"] .duty-box svg { color: var(--focus); }
+.duty select { padding: 9px 12px 9px 38px; min-height: 44px; font-weight: 800; box-shadow: var(--sh-2); cursor: pointer; }
+.duty select:focus { box-shadow: 3px 3px 0 var(--sel); }
+.duty.none select { font-weight: 600; color: var(--warn); background: var(--warn-bg); border-style: dashed; }
+.duty.none .duty-box svg { color: var(--warn); }
+.duty option { color: var(--ink); background: var(--surface); font-weight: 600; } /* the open list stays plain */
+/* Settings → Cashiers: the names on the list */
+.name-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.name-chip { display: inline-flex; align-items: center; gap: 4px; padding: 5px 5px 5px 12px; border: 2px solid var(--edge); border-radius: 999px; background: var(--surface); box-shadow: var(--sh-1); font-weight: 700; }
+.name-chip button { width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; display: grid; place-items: center; }
+.name-chip button:hover { background: var(--bad-bg); color: var(--bad); }
+.name-chip button:focus-visible { outline: 2px solid var(--sel); outline-offset: 1px; }
 .range-select select { width: 260px; max-width: 100%; }
 .custom-dates { display: flex; gap: 10px; align-items: flex-end; }
 .custom-dates input { width: 166px; }
@@ -820,6 +849,8 @@ input.invalid { border-color: var(--bad); box-shadow: 3px 3px 0 var(--bad); }
   h1 { font-size: 28px; }
   .page-head { margin-bottom: 14px; }
   .page-head p { display: none; }
+  .pos .page-head { row-gap: 10px; }
+  .duty { width: 100%; } /* its own row under the heading, easy to tap */
   .pos { grid-template-columns: minmax(0, 1fr); padding-bottom: 76px; }
   .pos-side { position: static; max-height: none; }
   .online-bar.for-desk { display: none; }

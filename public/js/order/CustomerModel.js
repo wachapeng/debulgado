@@ -8,15 +8,33 @@ import { categoryColor } from '../core/colors.js';
 const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ } };
 
+// An order is finished once it is paid, cancelled or removed; until then it is "waiting".
+export const FINISHED = ['paid', 'cancelled', 'gone', 'expired', 'spam'];
+export const isWaiting = o => !FINISHED.includes(o.status);
+const KEEP_FINISHED = 12 * 3600 * 1000; // a finished order drops off the phone's list after 12 hours
+
+/** The orders this phone sent, newest first. (A page from an older version kept only one: 'order:sent'.) */
+function loadOrders() {
+  const list = read('order:orders', null) || (read('order:sent', null) ? [read('order:sent', null)] : []);
+  return list.filter(o => o && o.id && (isWaiting(o) || Date.now() - (o.sent_at || 0) < KEEP_FINISHED));
+}
+
 export const state = {
   menu: read('order:menu', null),                       // { open, shop, categories, products, addons }
   cart: read('order:cart', { lines: [], service: 'dine-in', attempt: '' }),
   name: read('order:name', ''),                         // remembered for next time
   note: '',                                             // message for this order (not remembered)
-  sent: read('order:sent', null),                       // the order after it was sent (with its status)
+  orders: loadOrders(),                                 // every order sent from this phone (with its status), newest first
   session: read('order:session', null),                 // { id, deadline } from the last QR scan: may order until deadline
 };
-export function save() { write('order:cart', state.cart); write('order:name', state.name); write('order:sent', state.sent); }
+export function save() {
+  write('order:cart', state.cart); write('order:name', state.name); write('order:orders', state.orders);
+  try { localStorage.removeItem('order:sent'); } catch { /* private mode */ }
+}
+/** Orders still waiting for the cashier. */
+export const waiting = () => state.orders.filter(isWaiting);
+/** How many orders one phone may have waiting at the same time (the shop's server says; 5). */
+export const maxWaiting = () => state.session?.maxWaiting || 5;
 
 export class ShopError extends Error {
   constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; }
@@ -44,7 +62,7 @@ export const sessionLeft = () => (state.session ? Math.max(0, state.session.dead
 export async function startSession(key) {
   const data = await call('session', { method: 'POST', body: { key } });
   // Counted on this phone's own clock from now, so a phone set to the wrong time still gets its 30 minutes.
-  state.session = { id: data.session, deadline: Date.now() + data.expires_in * 1000, minutes: data.minutes };
+  state.session = { id: data.session, deadline: Date.now() + data.expires_in * 1000, minutes: data.minutes, maxWaiting: data.max_waiting };
   write('order:session', state.session);
   return state.session;
 }
@@ -135,22 +153,23 @@ export async function send() {
     id: state.cart.attempt, session: state.session?.id, name: state.name.trim(), note: state.note.trim() || undefined, service: state.cart.service,
     items: ls.map(l => ({ product_id: l.product_id, qty: l.qty, addon_ids: l.addon_ids })),
   } });
-  state.sent = { ...order, sent_at: Date.now() }; // sent_at (this phone's clock): the status checks slow down after 2 minutes
+  // sent_at (this phone's clock): the status checks slow down after 2 minutes. Earlier orders stay in the list.
+  state.orders = [{ ...order, sent_at: Date.now() }, ...state.orders.filter(o => o.id !== order.id)].slice(0, 12);
   state.note = '';
   state.cart = { lines: [], service: state.cart.service, attempt: '' };
   save();
   return order;
 }
 
-export async function refreshSent() {
-  if (!state.sent) return null;
-  try {
-    const now = await call(`orders/${encodeURIComponent(state.sent.id)}?key=${encodeURIComponent(state.sent.secret)}`);
-    state.sent = { ...state.sent, ...now };
-  } catch (e) {
-    if (e.status === 404) state.sent = { ...state.sent, status: 'gone' };
-    else throw e;
-  } finally { save(); }
-  return state.sent;
+/** Ask the shop about every waiting order at once (one request, however many there are). */
+export async function refreshOrders() {
+  const list = waiting();
+  if (!list.length) return state.orders;
+  const data = await call('orders/status', { method: 'POST', body: { orders: list.map(o => ({ id: o.id, key: o.secret })) } });
+  const news = new Map((data.orders || []).map(o => [o.id, o]));
+  state.orders = state.orders.map(o => (news.has(o.id) ? { ...o, ...news.get(o.id) } : o));
+  save();
+  return state.orders;
 }
-export function forgetSent() { state.sent = null; save(); }
+/** The customer has seen how their finished orders ended: take them off the list. */
+export function forgetFinished() { state.orders = waiting(); save(); }

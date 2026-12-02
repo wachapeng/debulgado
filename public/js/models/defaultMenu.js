@@ -34,4 +34,5 @@ export function defaultMenu() {
 export const DEFAULT_SHOP = {
   shop_name: "Debulgado's Coffee Shop", shop_address: '', receipt_footer: 'Thank you. Come again.',
   senior_pwd_rate: 20, manager_pin: '',
+  cashiers: [], // names offered under "Cashier on duty" (Settings → Cashiers)
 };

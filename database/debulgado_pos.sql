@@ -69,6 +69,7 @@ CREATE TABLE shop_settings (
   receipt_footer  VARCHAR(200) NOT NULL DEFAULT '',
   senior_pwd_rate DECIMAL(5,2) NOT NULL DEFAULT 20.00,
   manager_pin     VARCHAR(8)   NOT NULL DEFAULT '',
+  cashiers        TEXT         NULL,                   -- names for "Cashier on duty" on the POS, as a JSON list
   updated_at      VARCHAR(30)  NOT NULL,
   seq             BIGINT       NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

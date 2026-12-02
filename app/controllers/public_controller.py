@@ -63,7 +63,8 @@ def start_session():
         response = jsonify(error=str(e), **e.extra)
         response.status_code = e.status
     else:
-        response = jsonify(session=found['session'], expires_in=found['expires_in'], minutes=online_model.SESSION_MINUTES)
+        response = jsonify(session=found['session'], expires_in=found['expires_in'], minutes=online_model.SESSION_MINUTES,
+                           max_waiting=online_model.MAX_WAITING)
         response.set_cookie(PHONE_COOKIE, found['customer_id'], max_age=365 * 86400, path='/api/public',
                             httponly=True, samesite='Lax', secure=_https())
     response.headers['Cache-Control'] = 'no-store'
@@ -96,6 +97,15 @@ def create_order():
     except online_model.Refused as e:
         return jsonify(error=str(e), **e.extra), e.status
     return jsonify(order)
+
+
+def order_statuses():
+    """The customer's page follows all of its orders with this one request: [{id, key}] -> their statuses."""
+    body = request.get_json(silent=True) or {}
+    wanted = body.get('orders') if isinstance(body.get('orders'), list) else []
+    response = jsonify(orders=online_model.statuses_for_customer(get_db(), wanted))
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 def order_status(order_id):

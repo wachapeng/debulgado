@@ -25,7 +25,7 @@ function render() {
     $('[data-shop]').textContent = menu.shop.name;
     document.title = `Order · ${menu.shop.name}`;
   }
-  $('[data-notice]').innerHTML = V.noticeHtml({ open: menu?.open, error: ui.error, sent: M.state.sent });
+  $('[data-notice]').innerHTML = V.noticeHtml({ open: menu?.open, error: ui.error, waiting: M.waiting() });
   if (!menu) { $('[data-grid]').innerHTML = ui.error ? '' : '<div class="empty" style="grid-column:1/-1">Loading the menu…</div>'; return; }
   if (ui.cat !== 'all' && !menu.categories.some(c => c.id === ui.cat)) ui.cat = 'all';
   $('[data-cats]').innerHTML = V.categoriesHtml(menu.categories, ui.cat);
@@ -48,9 +48,12 @@ function renderCart() {
   bar.innerHTML = V.cartBarHtml(n, sum);
   const sheet = $('[data-sheet]');
   const focused = document.activeElement?.matches?.('[data-name]') ? '[data-name]' : document.activeElement?.matches?.('[data-note]') ? '[data-note]' : null;
-  sheet.innerHTML = V.sheetHtml({ lines: ls, sum, service: M.state.cart.service, name: M.state.name, note: M.state.note, addonsFor: M.addonsFor, open: M.state.menu?.open });
+  sheet.innerHTML = V.sheetHtml({ lines: ls, sum, service: M.state.cart.service, name: M.state.name, note: M.state.note, addonsFor: M.addonsFor,
+    open: M.state.menu?.open, full: isFull(), maxWaiting: M.maxWaiting() });
   if (focused) { const i = sheet.querySelector(focused); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
+/** This phone already has the most orders waiting that it may have (5): Send is off until one is paid. */
+const isFull = () => M.waiting().length >= M.maxWaiting();
 /** Nothing scrolls behind a sheet or a full screen. */
 const lockScroll = () => document.body.classList.toggle('no-scroll',
   ['[data-sheet].open', '[data-done]:not(.hidden)', '[data-gate]:not(.hidden)'].some(sel => $(sel)));
@@ -60,11 +63,12 @@ function openSheet(open) {
   $('[data-sheet-back]').classList.toggle('open', open);
   lockScroll();
 }
+/** The status screen: every order this phone sent (newest first), until the customer has seen how they ended. */
 function renderDone() {
-  const sent = M.state.sent, show = !!sent && !ui.showingMenu;
+  const show = M.state.orders.length > 0 && !ui.showingMenu;
   $('[data-done]').classList.toggle('hidden', !show);
-  if (show) $('[data-done]').innerHTML = V.doneHtml(sent);
-  $('[data-notice]').innerHTML = V.noticeHtml({ open: M.state.menu?.open, error: ui.error, sent });
+  if (show) $('[data-done]').innerHTML = V.doneHtml(M.state.orders);
+  $('[data-notice]').innerHTML = V.noticeHtml({ open: M.state.menu?.open, error: ui.error, waiting: M.waiting() });
   lockScroll();
   schedulePoll();
 }
@@ -74,7 +78,7 @@ function renderGate() {
   const show = !!ui.gate && !ui.viewingStatus;
   $('[data-gate]').classList.toggle('hidden', !show);
   if (show) $('[data-gate]').innerHTML = V.gateHtml(ui.gate, { text: ui.gateText, minutes: M.state.session?.minutes || 30,
-    cartCount: M.count(M.lines()), sent: M.state.sent, canRetry: ui.gate === 'error' && !!scanKey });
+    cartCount: M.count(M.lines()), waiting: M.waiting().length, canRetry: ui.gate === 'error' && !!scanKey });
   tick();
   lockScroll();
 }
@@ -137,7 +141,8 @@ async function sendOrder() {
   } catch (e) {
     const d = e.data || {};
     if (d.session_expired || d.need_scan) { M.endSession(); setGate('expired'); }
-    else if (d.blocked) { M.endSession(); setGate('blocked', e.message); M.refreshSent().then(renderDone, () => {}); }
+    else if (d.blocked) { M.endSession(); setGate('blocked', e.message); M.refreshOrders().then(renderDone, () => {}); }
+    else if (d.too_many_waiting) { toast(e.message, 'bad'); M.refreshOrders().then(() => { renderDone(); renderCart(); }, () => {}); }
     else toast(e.message, 'bad');
     if (d.closed || d.menu_changed) await loadMenu();
     renderCart();
@@ -147,18 +152,22 @@ async function sendOrder() {
 // ---------- after sending: follow the order ----------
 // Checks every 10 seconds while the order waits, then every 15 seconds after the first 2 minutes,
 // only while the page is on screen (each check is one request to the shop's server).
+// All of the phone's waiting orders are asked about in the same request.
 const POLL_FIRST = 10000, POLL_LATER = 15000, SLOWER_AFTER = 2 * 60000;
 function schedulePoll() {
   clearTimeout(pollTimer);
-  const s = M.state.sent;
-  if (!s || s.status !== 'waiting') return;
-  const waited = Date.now() - (s.sent_at || Date.now());
-  pollTimer = setTimeout(async () => {
-    if (document.visibilityState === 'visible') {
-      try { await M.refreshSent(); } catch { /* try again next time */ }
-      renderDone();
-    } else schedulePoll();
-  }, waited < SLOWER_AFTER ? POLL_FIRST : POLL_LATER);
+  const list = M.waiting();
+  if (!list.length) return;
+  const newest = Math.max(...list.map(o => o.sent_at || 0));
+  const waited = newest ? Date.now() - newest : 0;
+  pollTimer = setTimeout(() => { if (document.visibilityState === 'visible') checkOrders(); else schedulePoll(); },
+    waited < SLOWER_AFTER ? POLL_FIRST : POLL_LATER);
+}
+async function checkOrders() {
+  const wasFull = isFull();
+  try { await M.refreshOrders(); } catch { /* try again next time */ }
+  renderDone(); // schedules the next check
+  if (isFull() !== wasFull) renderCart(); // an order was paid: Send works again
 }
 
 // ---------- taps ----------
@@ -200,9 +209,11 @@ function bind() {
 
   $('[data-done]').addEventListener('click', e => {
     if (!e.target.closest('[data-new-order]')) return;
-    if (['paid', 'cancelled', 'gone', 'expired', 'spam'].includes(M.state.sent?.status)) M.forgetSent(); else ui.showingMenu = true;
+    // Finished orders have been seen: they leave the list. Waiting ones stay (the notice on the menu leads back to them).
+    ui.showingMenu = M.waiting().length > 0;
+    M.forgetFinished();
     ui.viewingStatus = false;
-    renderDone(); renderGate(); window.scrollTo({ top: 0 });
+    renderDone(); renderGate(); renderCart(); window.scrollTo({ top: 0 });
   });
   $('[data-gate]').addEventListener('click', e => {
     if (e.target.closest('[data-retry-scan]')) return scan();
@@ -213,7 +224,7 @@ function bind() {
     if (e.key !== 'Escape') return;
     openSheet(false);
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { schedulePoll(); if (M.state.sent?.status === 'waiting') M.refreshSent().then(renderDone, () => {}); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (M.waiting().length) checkOrders(); else schedulePoll(); } });
 }
 
 // ---------- start ----------
@@ -229,4 +240,4 @@ if (opened) {
 setInterval(tick, 1000);
 tick();
 loadMenu().then(() => { if (M.state.cart.lines.length) M.hello(); });
-if (M.state.sent?.status === 'waiting') M.refreshSent().then(renderDone, () => {});
+if (M.waiting().length) checkOrders(); // how the orders stand now

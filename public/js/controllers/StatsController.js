@@ -6,7 +6,7 @@ import { on } from '../core/bus.js';
 import { screenState } from '../core/prefs.js';
 import { resolveRange, bindRange } from '../views/components/rangePicker.js';
 
-const st = screenState('stats', { preset: '7d', from: '', to: '', compare: true, dailyTable: false });
+const st = screenState('stats', { preset: '7d', from: '', to: '', compare: true, dailyTable: false, allProducts: false });
 let root, visible = false, stale = true;
 
 export function mount(el) {
@@ -17,6 +17,13 @@ export function mount(el) {
   el.querySelector('[data-compare]').addEventListener('change', e => { st.compare = e.target.checked; st.save(); load(); });
   el.querySelector('[data-body]').addEventListener('click', e => {
     if (e.target.closest('[data-toggle-table]')) { st.dailyTable = !st.dailyTable; st.save(); load(); }
+    const more = e.target.closest('[data-toggle-products]');
+    if (more) { // "Show all": the other rows are already in the table, just hidden
+      st.allProducts = !st.allProducts; st.save();
+      root.querySelector('[data-more-products]')?.toggleAttribute('hidden', !st.allProducts);
+      more.textContent = st.allProducts ? 'Show the top 15 only' : `Show all ${root.querySelectorAll('.best-table tbody tr').length}`;
+      more.setAttribute('aria-expanded', st.allProducts);
+    }
   });
   const refresh = () => { if (visible) load(); else stale = true; };
   let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (visible) load(); else stale = true; }, 250); });

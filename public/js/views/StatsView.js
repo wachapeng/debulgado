@@ -37,7 +37,10 @@ export function bodyHtml(d, p, st, size = { wide: 720, half: 360 }) {
   const firstH = Math.min(7, ...active.map(h => h.hour)), lastH = Math.max(20, ...active.map(h => h.hour));
   const hours = d.hours.filter(h => h.hour >= firstH && h.hour <= lastH);
   const totalPay = d.payments.reduce((s, x) => s + x.amount, 0) || 1;
-  const top = d.products.slice(0, 15), topQty = Math.max(1, ...top.map(x => x.qty));
+  const top = d.products.slice(0, 15), rest = d.products.slice(15), topQty = Math.max(1, ...top.map(x => x.qty));
+  // Every best-seller row has the same columns, the top 15 and the rest ("Show all") alike.
+  const bestRow = (x, i) => `<tr><td class="muted">${i + 1}</td><td><b>${esc(x.key)}</b></td><td class="muted">${esc(x.category || '')}</td>
+    <td><div class="track"><div class="fill" style="width:${(x.qty / topQty) * 100}%"></div></div></td><td class="num">${x.qty}</td><td class="num">${peso(x.amount)}</td></tr>`;
   const series = dailySeries(d);
   return `
   <div class="kpis">
@@ -67,10 +70,10 @@ export function bodyHtml(d, p, st, size = { wide: 720, half: 360 }) {
     <div class="panel"><div class="panel-head"><h2>By category</h2></div>
       ${barList(d.categories.map(c => ({ label: c.key, value: c.amount, text: peso(c.amount), sub: `${c.qty} sold` })))}</div>
     <div class="panel wide"><div class="panel-head"><h2>Best sellers</h2><span class="muted small">${d.products.length} products sold</span></div>
-      <div class="table-wrap"><table><thead><tr><th>#</th><th>Product</th><th>Category</th><th style="width:28%"></th><th class="num">Qty</th><th class="num">Sales</th></tr></thead>
-      <tbody>${top.map((x, i) => `<tr><td class="muted">${i + 1}</td><td><b>${esc(x.key)}</b></td><td class="muted">${esc(x.category || '')}</td>
-        <td><div class="track"><div class="fill" style="width:${(x.qty / topQty) * 100}%"></div></div></td><td class="num">${x.qty}</td><td class="num">${peso(x.amount)}</td></tr>`).join('')}</tbody></table></div>
-      ${d.products.length > 15 ? `<details style="margin-top:10px"><summary class="link small">Show all ${d.products.length}</summary><table style="margin-top:8px"><tbody>${d.products.slice(15).map((x, i) => `<tr><td class="muted">${i + 16}</td><td>${esc(x.key)}</td><td class="muted">${esc(x.category || '')}</td><td class="num">${x.qty}</td><td class="num">${peso(x.amount)}</td></tr>`).join('')}</tbody></table></details>` : ''}</div>
+      <div class="table-wrap"><table class="best-table"><thead><tr><th>#</th><th>Product</th><th>Category</th><th class="best-bar"></th><th class="num">Qty</th><th class="num">Sales</th></tr></thead>
+      <tbody>${top.map(bestRow).join('')}</tbody>
+      ${rest.length ? `<tbody data-more-products ${st.allProducts ? '' : 'hidden'}>${rest.map((x, i) => bestRow(x, i + 15)).join('')}</tbody>` : ''}</table></div>
+      ${rest.length ? `<div class="best-more"><button class="btn sm" data-toggle-products aria-expanded="${!!st.allProducts}">${st.allProducts ? 'Show the top 15 only' : `Show all ${d.products.length}`}</button></div>` : ''}</div>
     <div class="panel"><div class="panel-head"><h2>Payments & service</h2></div>
       ${barList([...d.payments.map(x => ({ label: x.key === 'gcash' ? 'Online payment' : 'Cash', value: x.amount, text: peso(x.amount), sub: `${Math.round(x.amount / totalPay * 100)}% · ${x.orders}` })),
         ...d.services.map(x => ({ label: x.key === 'take-out' ? 'Take-out' : 'Dine-in', value: x.amount, text: peso(x.amount), sub: `${Math.round(x.amount / totalPay * 100)}% · ${x.orders}` }))])}</div>

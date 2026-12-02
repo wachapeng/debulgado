@@ -1,4 +1,5 @@
-// Model: shop details shared by all devices (name, address, receipt footer, discount rate, manager PIN).
+// Model: shop details shared by all devices (name, address, receipt footer, discount rate, manager PIN,
+// and the cashier names offered under "Cashier on duty").
 import { getMeta, setMeta } from '../core/db.js';
 import { emit } from '../core/bus.js';
 import { nowIso } from '../core/format.js';

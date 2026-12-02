@@ -4,11 +4,14 @@ import { esc, peso } from '../core/format.js';
 import { ICON, productIcon } from '../core/ui.js';
 import { DISCOUNTS } from '../models/OrderModel.js';
 import { ticketChipHtml } from './OnlineView.js';
+export { cashierOptionsHtml } from './components/cashiers.js';
 
 export const layout = () => `
   <div class="pos">
     <section aria-label="Products">
-      <div class="page-head"><div><h1>POS / Billing</h1><p>Tap a product to add it to the order.</p></div></div>
+      <div class="page-head"><div><h1>POS / Billing</h1><p>Tap a product to add it to the order.</p></div>
+        <label class="select-wrap duty" data-duty-wrap><span>Cashier on duty</span>
+          <span class="duty-box">${ICON.user}<select data-duty aria-label="Cashier on duty"></select></span></label></div>
       <button class="online-bar for-phone" data-online-bar></button>
       <div class="pos-tools"><div class="search">${ICON.search}<input data-search placeholder="Search products… (press / )" aria-label="Search products" autocomplete="off"></div>
         <div class="seg view" role="group" aria-label="Show products as" data-views>

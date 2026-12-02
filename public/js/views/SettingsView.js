@@ -1,6 +1,7 @@
 // View: settings, in plain sections.
 import { esc, isNative, timeAgo } from '../core/format.js';
 import { field } from '../core/ui.js';
+import { cashierOptionsHtml, cashierListHtml } from './components/cashiers.js';
 
 const seg = (name, value, options) => `<div class="seg" role="group" data-seg="${name}">${options.map(([v, l]) => `<button data-v="${v}" class="${value === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
 
@@ -15,10 +16,17 @@ export function layout(p, shop) {
 
     <section class="panel"><h2>This device</h2><p>Shown on receipts and in History, so you can tell devices apart.</p><div class="stack">
       <div class="grid2">${field('Device name', `<input data-pref="deviceName" value="${esc(p.deviceName)}" maxlength="60" placeholder="e.g. Counter laptop">`)}
-        ${field('Cashier on duty', `<input data-pref="cashier" value="${esc(p.cashier)}" maxlength="60" placeholder="e.g. Juan">`)}</div>
+        ${field('Cashier on duty', `<select data-pref="cashier" data-duty-select>${cashierOptionsHtml(shop.cashiers || [], p.cashier)}</select>`)}</div>
       <p class="muted small" style="margin:0">Receipt numbers from this device start with <b data-prefix>${esc(p.prefix || '?')}</b>. The server gives each device its own letter so numbers never repeat.</p>
       <label class="check"><input type="checkbox" data-pref="receiveOnline" ${p.receiveOnline !== false ? 'checked' : ''}> Receive online orders on this device</label>
       <p class="muted small" style="margin:0">Keep this on for the devices that take payment for phone orders. Turning it off on the others saves Vercel usage: they stop checking for online orders by themselves (Online orders still shows the list when you open it).</p></div></section>
+
+    <section class="panel" id="cashiers"><h2>Cashiers</h2><p>The names to pick from under “Cashier on duty” on the POS. Shared by all devices.</p>
+      <div class="stack">
+        <div data-cashier-list>${cashierListHtml(shop.cashiers || [])}</div>
+        <div class="row"><input data-new-cashier maxlength="40" placeholder="Add a name, e.g. Maria" aria-label="New cashier name" style="flex:1 1 220px;width:auto">
+          <button class="btn" data-add-cashier>Add</button></div>
+        <p class="muted small" style="margin:0">Each sale saves the cashier on duty, so receipts, History and Statistics show who rang it up. With a manager PIN set, changing this list asks for it.</p></div></section>
 
     <section class="panel" id="sync"><h2>Sync and sign-in</h2><p>Every sale is saved on this device first, then uploaded to the shop's database whenever there is internet.</p>
       <div class="stack">
@@ -40,7 +48,7 @@ export function layout(p, shop) {
       <div class="row"><span class="spacer"></span><button class="btn primary" data-save-shop>Save shop details</button></div></div></section>
 
     <section class="panel"><h2>Online orders</h2><p>Customers scan the order QR code in the shop, choose on their phone, give their name and tap Send order. It shows up under the order ticket on the POS, where you take payment. Their phone shows the order's status.</p>
-      <p class="muted small">Each scan lets a phone order for 30 minutes, then it has to scan again. A phone that sends 10 orders within 30 minutes is blocked as spam for a day and its unpaid orders are removed (you can put them back in Online orders). Print the QR code from here; if a photo of it gets shared outside the shop, make a new one.</p>
+      <p class="muted small">Each scan lets a phone order for 30 minutes, then it has to scan again. A phone can have up to 5 orders waiting at a time; once some are paid or cancelled, it can send more. A phone that sends 10 orders within 30 minutes is blocked as spam for a day and its unpaid orders are removed (you can put them back in Online orders). Print the QR code from here; if a photo of it gets shared outside the shop, make a new one.</p>
       <div class="row"><button class="btn" data-online-qr>Show and print the order QR code</button></div></section>
 
     <section class="panel"><h2>Install as an app</h2><div data-install></div></section>

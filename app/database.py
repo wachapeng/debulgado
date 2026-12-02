@@ -420,6 +420,7 @@ UPGRADES = [
     ('online_orders', 'note', 'VARCHAR(300) NULL', 'TEXT NULL'),
     ('online_orders', 'customer_id', 'CHAR(32) NULL', 'TEXT NULL'),
     ('online_orders', 'session_id', 'CHAR(32) NULL', 'TEXT NULL'),
+    ('shop_settings', 'cashiers', 'TEXT NULL', 'TEXT NULL'),
 ]
 # tables, indexes and views added after the first version
 NEW_TABLES = ['online_orders', 'online_sessions', 'online_blocks', 'stock_items', 'recipe_lines', 'stock_moves', 'expenses', 'cash_counts']

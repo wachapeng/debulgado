@@ -34,9 +34,8 @@ const GATES = {
   error: ['bad', 'Couldn’t start ordering', ''],
 };
 /** A full screen that stops ordering: scan first, time is up, or blocked. */
-export function gateHtml(kind, { text = '', minutes = 30, cartCount = 0, sent = null, canRetry = false } = {}) {
+export function gateHtml(kind, { text = '', minutes = 30, cartCount = 0, waiting = 0, canRetry = false } = {}) {
   const [icon, title, body] = GATES[kind] || GATES.scan;
-  const waiting = sent && sent.status === 'waiting';
   return `<div class="c-gate-card">
     <div class="c-gate-icon ${icon === 'bad' ? 'bad' : ''}">${icon === 'bad' ? '!' : ICON[icon]}</div>
     <h1>${esc(title)}</h1>
@@ -44,14 +43,16 @@ export function gateHtml(kind, { text = '', minutes = 30, cartCount = 0, sent = 
     ${kind === 'scan' ? `<p class="muted small">Each scan lets you order for ${minutes} minutes.</p>` : ''}
     ${(kind === 'scan' || kind === 'expired') && cartCount ? `<p class="muted small">Your ${cartCount} item${cartCount === 1 ? ' is' : 's are'} kept for when you scan.</p>` : ''}
     ${canRetry ? '<button class="btn primary lg" data-retry-scan>Try again</button>' : ''}
-    ${waiting ? `<button class="btn ${canRetry ? 'soft' : 'primary'} lg" data-gate-status>See your order’s status</button>` : ''}
+    ${waiting ? `<button class="btn ${canRetry ? 'soft' : 'primary'} lg" data-gate-status>${waiting === 1 ? 'See your order’s status' : `See your ${waiting} orders`}</button>` : ''}
   </div>`;
 }
 
-export const noticeHtml = ({ open, error, sent }) => [
+/** waiting: this phone's orders still with the cashier (all of them, not only the newest). */
+export const noticeHtml = ({ open, error, waiting = [] }) => [
   error ? `<div class="c-notice bad">${esc(error)} <button class="link" data-retry>Try again</button></div>` : '',
   open === false ? '<div class="c-notice">The shop is not taking phone orders right now. Please order at the counter.</div>' : '',
-  sent && sent.status === 'waiting' ? `<button class="c-notice good" data-view-sent>Your order for <b>${esc(sent.name)}</b> is with the cashier. <u>See its status</u></button>` : '',
+  waiting.length === 1 ? `<button class="c-notice good" data-view-sent>Your order for <b>${esc(waiting[0].name)}</b> is with the cashier. <u>See its status</u></button>` : '',
+  waiting.length > 1 ? `<button class="c-notice good" data-view-sent>You have <b>${waiting.length} orders</b> with the cashier (${waiting.map(o => esc(o.name)).join(', ')}). <u>See them</u></button>` : '',
 ].join('');
 
 export function categoriesHtml(categories, active) {
@@ -79,7 +80,7 @@ export function gridHtml(products, { counts, categoryName, colorOf, headings }) 
 
 export const cartBarHtml = (n, sum) => `<span>View your order · ${n} item${n === 1 ? '' : 's'}</span><b>${peso(sum)}</b>`;
 
-export function sheetHtml({ lines, sum, service, name, note, addonsFor, open }) {
+export function sheetHtml({ lines, sum, service, name, note, addonsFor, open, full = false, maxWaiting = 5 }) {
   return `
     <div class="c-sheet-head"><h2>Your order</h2><button class="x" data-close-sheet aria-label="Close">×</button></div>
     <div class="lines">${lines.length ? lines.map((l, i) => {
@@ -99,8 +100,9 @@ export function sheetHtml({ lines, sum, service, name, note, addonsFor, open }) 
         <textarea data-note maxlength="300" rows="2" placeholder="e.g. less ice, extra hot, no sugar">${esc(note || '')}</textarea></label>
       <p class="error-text hidden" data-name-error>Enter your name, so the cashier knows whose order it is.</p>
       <div class="totals"><div class="grand"><span>Total</span><span>${peso(sum)}</span></div></div>
-      <button class="btn primary lg c-pay" data-send ${lines.length && open !== false ? '' : 'disabled'}>${ICON.send}<span>Send order${lines.length ? ' · ' + peso(sum) : ''}</span></button>
-      <p class="muted small c-hint">${open === false ? 'Phone orders are closed right now.' : 'Your order goes straight to the cashier. You pay at the counter.'}</p>
+      <button class="btn primary lg c-pay" data-send ${lines.length && open !== false && !full ? '' : 'disabled'}>${ICON.send}<span>Send order${lines.length ? ' · ' + peso(sum) : ''}</span></button>
+      ${full ? `<p class="c-full" role="status">You have ${maxWaiting} orders waiting, the most one phone can have. Pay for them at the counter, then you can send another.</p>`
+        : `<p class="muted small c-hint">${open === false ? 'Phone orders are closed right now.' : 'Your order goes straight to the cashier. You pay at the counter.'}</p>`}
     </div>`;
 }
 
@@ -118,21 +120,35 @@ const stepsHtml = n => `<ol class="c-steps" aria-label="Order status">${['Sent',
   `<li class="${i < n ? 'done' : ''} ${i === n - 1 ? 'now' : ''}"><i></i><span>${label}</span></li>`).join('')}</ol>`;
 const itemLine = i => `${i.qty > 1 ? i.qty + '× ' : ''}${esc(i.name)}${i.addons.length ? ` <span class="muted">+ ${i.addons.map(a => esc(a.name)).join(', ')}</span>` : ''}`;
 
-export function doneHtml(o) {
-  const key = o.status === 'waiting' && o.at_counter ? 'at_counter' : STATUS[o.status] ? o.status : 'waiting';
-  const [kind, label] = STATUS[key];
-  const finished = ['paid', 'cancelled', 'gone', 'expired', 'spam'].includes(o.status);
-  return `<div class="c-done-card">
-    <div class="c-done-icon ${kind}">${kind === 'good' ? ICON.check : kind === 'bad' ? '!' : ICON.bell}</div>
-    <h1>${o.status === 'paid' ? 'Paid!' : ['expired', 'spam'].includes(o.status) ? 'Order removed' : o.status === 'cancelled' ? 'Order cancelled' : finished ? 'Order not found' : 'Order sent!'}</h1>
-    ${o.status === 'paid' ? `<p>Your order is being made${o.receipt_no ? `. Receipt <b>${esc(o.receipt_no)}</b>` : ''}.</p>`
-      : finished ? '' : '<p>Your order is on the cashier\'s screen. Go to the counter, say your name and pay:</p>'}
+const FINISHED = ['paid', 'cancelled', 'gone', 'expired', 'spam'];
+const statusKey = o => (o.status === 'waiting' && o.at_counter ? 'at_counter' : STATUS[o.status] ? o.status : 'waiting');
+
+/** One order on the status screen: whose it is, how far it got, what is in it. */
+function orderHtml(o) {
+  const key = statusKey(o), [kind, label] = STATUS[key];
+  return `<section class="c-order ${FINISHED.includes(o.status) ? 'finished' : ''}" data-order="${esc(o.id)}">
     <div class="c-done-name">${esc(o.name)}</div>
     ${['cancelled', 'gone', 'expired', 'spam'].includes(o.status) ? '' : stepsHtml(o.status === 'paid' ? 3 : key === 'at_counter' ? 2 : 1)}
     <div class="c-status ${kind}" data-status>${kind === 'wait' ? '<i class="dot"></i>' : ''}${esc(label)}</div>
-    <div class="c-done-items">${o.items.map(i => `<div>${itemLine(i)}</div>`).join('')}
+    <div class="c-done-items">${(o.items || []).map(i => `<div>${itemLine(i)}</div>`).join('')}
       ${o.note ? `<div class="c-done-note">“${esc(o.note)}”</div>` : ''}
-      <div class="c-done-total"><span>${o.service === 'take-out' ? 'Take-out' : 'Dine-in'} · ${o.status === 'paid' ? 'Paid' : 'To pay at the counter'}</span><b>${peso(o.total)}</b></div></div>
-    <button class="btn ${finished ? 'primary' : 'soft'} lg" data-new-order>${finished ? 'Start a new order' : 'Back to the menu'}</button>
+      <div class="c-done-total"><span>${o.service === 'take-out' ? 'Take-out' : 'Dine-in'} · ${o.status === 'paid' ? `Paid${o.receipt_no ? ` · ${esc(o.receipt_no)}` : ''}` : FINISHED.includes(o.status) ? 'Not paid' : 'To pay at the counter'}</span><b>${peso(o.total)}</b></div></div>
+  </section>`;
+}
+
+/** The status screen. orders: every order this phone sent, newest first. While any of them waits, the top
+ *  says to pay at the counter (so a paid order can't make a waiting one look paid); after that it is about the newest. */
+export function doneHtml(orders) {
+  const waitingList = orders.filter(x => !FINISHED.includes(x.status)), waiting = waitingList.length, many = orders.length > 1;
+  const o = waitingList[0] || orders[0], key = statusKey(o), [kind] = STATUS[key];
+  const finished = FINISHED.includes(o.status), allPaid = orders.every(x => x.status === 'paid');
+  return `<div class="c-done-card">
+    <div class="c-done-icon ${kind}">${kind === 'good' ? ICON.check : kind === 'bad' ? '!' : ICON.bell}</div>
+    <h1>${o.status === 'paid' ? 'Paid!' : ['expired', 'spam'].includes(o.status) ? 'Order removed' : o.status === 'cancelled' ? 'Order cancelled' : finished ? 'Order not found' : waiting > 1 ? 'Orders sent!' : 'Order sent!'}</h1>
+    ${o.status === 'paid' ? `<p>${many && allPaid ? 'Your orders are being made.' : `Your order is being made${o.receipt_no ? `. Receipt <b>${esc(o.receipt_no)}</b>` : ''}.`}</p>`
+      : finished ? '' : `<p>${waiting > 1 ? `${waiting} orders are` : 'Your order is'} on the cashier's screen. Go to the counter, say ${waiting > 1 ? 'the name on each order' : 'your name'} and pay:</p>`}
+    ${many ? `<h2 class="c-orders-head">Your orders <span>${waiting === orders.length ? `${waiting} waiting` : waiting ? `${orders.length} · ${waiting} waiting` : orders.length}</span></h2>` : ''}
+    <div class="c-orders ${orders.length > 1 ? 'many' : ''}">${orders.map(orderHtml).join('')}</div>
+    <button class="btn ${waiting ? 'soft' : 'primary'} lg" data-new-order>${waiting ? 'Back to the menu' : 'Start a new order'}</button>
   </div>`;
 }
