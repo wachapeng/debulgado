@@ -9,6 +9,8 @@ const root = document.getElementById('app');
 const $ = sel => root.querySelector(sel);
 const ui = { cat: 'all', error: '', showingMenu: false, gate: null, gateText: '', viewingStatus: false };
 let sending = false, pollTimer = 0, scanKey = '';
+// Photo grid or menu list, remembered on this phone.
+let view = (() => { try { return localStorage.getItem('order:view') === 'list' ? 'list' : 'grid'; } catch { return 'grid'; } })();
 
 function toast(message, kind = '') {
   const el = document.createElement('div');
@@ -21,6 +23,7 @@ function toast(message, kind = '') {
 // ---------- rendering ----------
 function render() {
   const menu = M.state.menu;
+  renderViews();
   if (menu) {
     $('[data-shop]').textContent = menu.shop.name;
     document.title = `Order · ${menu.shop.name}`;
@@ -33,11 +36,24 @@ function render() {
   renderCart();
   renderDone();
 }
+function renderViews() {
+  root.querySelectorAll('[data-view]').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+}
 function renderGrid() {
-  const list = M.state.menu.products.filter(p => ui.cat === 'all' || p.category_id === ui.cat);
-  $('[data-grid]').innerHTML = V.gridHtml(list, { counts: M.counts(), categoryName: M.categoryName, colorOf: M.colorOf, headings: ui.cat === 'all' });
+  const menu = M.state.menu, grid = $('[data-grid]');
+  const list = menu.products.filter(p => ui.cat === 'all' || p.category_id === ui.cat);
+  grid.dataset.view = view;
+  if (view === 'list') {
+    const cats = menu.categories.filter(c => ui.cat === 'all' || c.id === ui.cat);
+    const groups = [...cats.map(c => ({ name: c.name, color: M.colorOf(c.id), items: list.filter(p => p.category_id === c.id) })),
+      { name: 'Other', color: 'var(--muted)', items: list.filter(p => !menu.categories.some(c => c.id === p.category_id)) }].filter(g => g.items.length);
+    grid.innerHTML = V.listHtml(groups, { counts: M.counts() });
+    return;
+  }
+  grid.innerHTML = V.gridHtml(list, { counts: M.counts(), categoryName: M.categoryName, colorOf: M.colorOf, headings: ui.cat === 'all' });
 }
 function renderCounts() {
+  if (view === 'list') return renderGrid(); // the list shows − and the count only on lines in the order
   const c = M.counts();
   root.querySelectorAll('.prod[data-p]').forEach(el => { const n = c[el.dataset.p] || 0; el.classList.toggle('in-cart', !!n); el.querySelector('.count').textContent = n; });
 }
@@ -49,7 +65,7 @@ function renderCart() {
   const sheet = $('[data-sheet]');
   const focused = document.activeElement?.matches?.('[data-name]') ? '[data-name]' : document.activeElement?.matches?.('[data-note]') ? '[data-note]' : null;
   sheet.innerHTML = V.sheetHtml({ lines: ls, sum, service: M.state.cart.service, name: M.state.name, note: M.state.note, addonsFor: M.addonsFor,
-    open: M.state.menu?.open, full: isFull(), maxWaiting: M.maxWaiting() });
+    colorOf: M.colorOf, open: M.state.menu?.open, full: isFull(), maxWaiting: M.maxWaiting() });
   if (focused) { const i = sheet.querySelector(focused); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
 /** This phone already has the most orders waiting that it may have (5): Send is off until one is paid. */
@@ -173,6 +189,12 @@ async function checkOrders() {
 // ---------- taps ----------
 function bind() {
   $('[data-cats]').addEventListener('click', e => { const c = e.target.closest('[data-cat]'); if (c) { ui.cat = c.dataset.cat; render(); window.scrollTo({ top: 0 }); } });
+  $('[data-views]').addEventListener('click', e => {
+    const b = e.target.closest('[data-view]'); if (!b || b.dataset.view === view) return;
+    view = b.dataset.view;
+    try { localStorage.setItem('order:view', view); } catch { /* private mode */ }
+    renderViews(); if (M.state.menu) renderGrid();
+  });
   const grid = $('[data-grid]');
   grid.addEventListener('click', e => {
     const dec = e.target.closest('[data-card-dec]'); if (dec) { M.decProduct(dec.dataset.cardDec); return commit(); }

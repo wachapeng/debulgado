@@ -249,8 +249,10 @@ Good to know:
    - Reloading the page or sharing the link doesn't get around it: the key is removed from the address bar, and the server checks the time too.
 3. **The customer** picks drinks, enters their **name** (required), and taps **Send order**.
    The order goes straight to the POS.
-4. **The customer's phone shows the status:** Sent → At the cashier → Paid. A cancelled or removed order shows that too.
-   - **Several orders from one phone** (for example one per person in a group): the phone lists all of them, newest first, each with its own status. **Back to the menu** keeps them; a green note on the menu ("You have 3 orders with the cashier") leads back to the list.
+   - **Photo grid or menu list:** the two buttons at the right of the category bar, as on the POS. The menu list shows one panel per category, each item on one line with its price, like the menu board. Tap a line to add it. The phone remembers the choice.
+   - **Your order** (the sheet that opens from the bottom bar) shows the chosen items two per row, each with its add-ons and − n +.
+4. **The customer's phone shows each order as a ticket, with the status on the ticket:** the top of the ticket is amber for **Waiting**, blue for **At the cashier**, green for **Paid** and red for **Cancelled** or **Removed**. Below that are the steps (Sent → At the cashier → Paid), the items and the total, with the receipt number once paid.
+   - **Several orders from one phone** (for example one per person in a group): the tickets are stacked, newest on top, each with its own status. **Back to the menu** keeps them; a green note on the menu ("You have 3 orders with the cashier") leads back to the list.
    - **At most 5 orders waiting per phone.** With 5 waiting, **Send order** is greyed out with the reason under it. Once one is paid or cancelled, the phone can send another. The server checks this too (`MAX_WAITING` in `app/models/online_model.py`).
    - All of a phone's waiting orders are checked in one request, so more orders don't mean more requests.
 5. **On the POS** the **Online orders** bar lights up with the names, and a sound plays.

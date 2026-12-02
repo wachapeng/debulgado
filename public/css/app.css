@@ -658,7 +658,10 @@ body.no-scroll { overflow: hidden; }
 .c-timer.warn { background: var(--warn-bg); color: var(--warn); border-color: #120c08; }
 .c-timer[hidden] { display: none; }
 .c-main { padding: 6px 14px 0; }
-.c-main .chips { position: sticky; top: 0; z-index: 5; background: var(--bg); margin: 0 -14px; padding: 10px 14px 12px; border-bottom: 2px solid var(--edge); }
+/* The bar under the header: category chips, and Photo grid / Menu list on the right. It stays on top while scrolling. */
+.c-main .c-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; background: var(--bg); margin: 0 -14px; padding: 10px 14px 12px; border-bottom: 2px solid var(--edge); }
+.c-bar .chips { flex: 1 1 auto; min-width: 0; padding-right: 22px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent); } /* fades out where it scrolls under the switch */
+.c-bar .seg.view button { width: 42px; height: 36px; }
 .c-products { margin-top: 10px; }
 /* Category headings like a printed menu: the name between two lines in its color. */
 .c-cat-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; font-size: 22px; margin: 16px 2px 0; color: var(--price); line-height: 1.2; text-align: center; }
@@ -675,6 +678,20 @@ body.no-scroll { overflow: hidden; }
 .c-sheet > * { flex: none; }
 .c-sheet-head { display: flex; justify-content: space-between; align-items: center; }
 .c-sheet-head h2 { font-size: 24px; }
+.c-sheet-count { margin: 0 12px 0 auto; color: var(--muted); font-size: 14px; font-weight: 700; }
+/* "Your order": two items per row, each a small card with its category's color along the top */
+.c-sheet .c-lines { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.c-sheet .c-lines > .empty { grid-column: 1 / -1; }
+.c-line { position: relative; display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 15px 10px 10px; background: var(--surface); border: 2px solid var(--edge-soft); border-radius: 12px; }
+.c-line::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: var(--cat); border-radius: 10px 10px 0 0; } /* no overflow:hidden on the card: it would let the scrolling list squeeze the rows */
+.c-line-name { font-weight: 800; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
+.c-line-price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; margin-top: -3px; }
+.c-line-price .line-price { font-size: 17px; }
+.c-line-price span { color: var(--muted); font-size: 12.5px; }
+.c-line .addon-toggles { gap: 5px; }
+.c-line .addon-toggles button { font-size: 12px; padding: 3px 7px; }
+.c-line-qty { display: flex; justify-content: space-between; width: 100%; max-width: 210px; margin-top: auto; }
+@media (max-width: 330px) { .c-sheet .c-lines { grid-template-columns: minmax(0, 1fr); } }
 .c-sheet-foot { display: grid; gap: 10px; border-top: 2px dashed color-mix(in srgb, var(--edge) 35%, transparent); padding-top: 12px; }
 .c-name .req { color: var(--muted); font-weight: 400; }
 .c-name input { font-size: 16px; }
@@ -698,22 +715,28 @@ input.invalid { border-color: var(--bad); box-shadow: 3px 3px 0 var(--bad); }
 .c-done-icon.bad { background: var(--bad-bg); color: var(--bad); }
 .c-done h1 { font-size: 32px; }
 .c-done p { margin: 0; color: var(--muted); }
-.c-done-name { font-family: var(--serif); font-size: 44px; font-weight: 900; line-height: 1.1; color: var(--ink); overflow-wrap: anywhere; padding: 2px 0; }
-.c-status { display: inline-flex; align-items: center; gap: 8px; padding: 7px 15px; border-radius: 10px; font-weight: 800; background: var(--latte); border: 2px solid color-mix(in srgb, currentColor 45%, transparent); }
-.c-status.good { background: var(--good-bg); color: var(--good); }
-.c-status.bad { background: var(--bad-bg); color: var(--bad); }
-.c-status .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); animation: pulse 1s infinite alternate; }
-.c-done-items { width: 100%; text-align: left; background: var(--surface); border: 2px solid var(--edge); border-radius: 14px; padding: 12px 14px; display: grid; gap: 4px; margin-top: 6px; box-shadow: var(--sh-3); }
-.c-done-total { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; border-top: 2px dashed color-mix(in srgb, var(--edge) 25%, transparent); margin-top: 6px; padding-top: 8px; color: var(--muted); }
-.c-done-total b { font-size: 21px; font-weight: 800; color: var(--ink); }
 .c-done .btn { width: 100%; margin-top: 10px; }
-/* Several orders from one phone (up to 5 waiting): each is its own card, newest first */
-.c-orders { display: grid; gap: 14px; width: 100%; }
-.c-order { display: grid; justify-items: center; gap: 10px; width: 100%; min-width: 0; }
-.c-orders.many .c-order { background: var(--surface); border: 2px solid var(--edge); border-radius: 14px; padding: 14px 14px 12px; box-shadow: var(--sh-3); }
-.c-orders.many .c-done-name { font-size: 28px; }
-.c-orders.many .c-done-items { background: none; border: 0; border-top: 2px dashed color-mix(in srgb, var(--edge) 25%, transparent); border-radius: 0; box-shadow: none; padding: 10px 0 0; margin-top: 0; }
-.c-orders.many .c-order.finished { box-shadow: var(--sh-1); opacity: .78; }
+/* After sending: one ticket per order, stacked newest first. The status is on the ticket itself: its top is
+   tinted by status (amber waiting, blue at the cashier, green paid, red when it isn't going ahead). */
+.c-orders { display: grid; gap: 16px; width: 100%; margin-top: 4px; }
+.c-ticket { --tint: var(--warn-bg); --tone: var(--warn); width: 100%; min-width: 0; text-align: left; background: var(--surface); border: 2px solid var(--edge); border-radius: 14px; box-shadow: var(--sh-3); overflow: hidden; }
+.c-ticket.counter { --tint: var(--sel-soft); --tone: var(--sel-ink); }
+.c-ticket.good { --tint: var(--good-bg); --tone: var(--good); }
+.c-ticket.bad { --tint: var(--bad-bg); --tone: var(--bad); }
+.c-ticket-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; padding: 12px 14px; background: var(--tint); border-bottom: 2px solid var(--edge); }
+.c-ticket-who { flex: 1 1 140px; min-width: 0; }
+.c-done-name { font-family: var(--serif); font-size: 25px; font-weight: 900; line-height: 1.12; color: var(--ink); overflow-wrap: anywhere; }
+.c-ticket-time { margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+.c-state { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 5px 12px; border-radius: 999px; background: var(--surface); color: var(--tone); border: 2px solid currentColor; font-size: 13.5px; font-weight: 800; white-space: nowrap; }
+.c-state svg { width: 15px; height: 15px; }
+.c-state .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pulse 1s infinite alternate; }
+.c-ticket-body { display: grid; gap: 10px; padding: 12px 14px; }
+.c-ticket .c-steps { margin: 2px 0 0; }
+.c-done .c-ticket-line { margin: 0; color: var(--tone); font-size: 14px; font-weight: 700; }
+.c-done-items { display: grid; gap: 4px; padding-top: 10px; border-top: 2px dashed color-mix(in srgb, var(--edge) 25%, transparent); }
+.c-done-total { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; border-top: 2px dashed color-mix(in srgb, var(--edge) 25%, transparent); padding-top: 8px; color: var(--muted); }
+.c-done-total b { font-size: 21px; font-weight: 800; color: var(--ink); }
+.c-ticket.finished.bad { box-shadow: var(--sh-1); }
 .c-orders-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; margin-top: 8px; text-align: left; }
 .c-orders-head span { font-family: var(--sans); font-size: 14px; font-weight: 800; color: var(--muted); }
 .c-full { margin: 0; padding: 11px 14px; border-radius: 12px; background: var(--warn-bg); color: var(--warn); border: 2px solid color-mix(in srgb, currentColor 45%, transparent); font-weight: 700; font-size: 14px; }
