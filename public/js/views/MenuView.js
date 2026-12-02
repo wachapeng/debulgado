@@ -20,13 +20,22 @@ const editBtn = (id, name) => `<button class="btn sm" data-edit="${esc(id)}" ari
 export const thumb = (p, category) => `<span class="thumb">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : productIcon(category)}</span>`;
 
 // Every table uses the same fixed column widths, so Price, Status and Edit line up from one table to the next.
-const cols = (...names) => `<colgroup>${names.map(n => `<col class="c-${n}">`).join('')}</colgroup>`;
+const cols = (...names) => `<colgroup>${names.map(n => `<col class="col-${n}">`).join('')}</colgroup>`;
+
+/** Quick access: one chip per category; tapping it jumps to that category's products. */
+export function jumpBarHtml(categories, products, colorOf) {
+  if (categories.length < 2) return '';
+  return `<nav class="cat-jump" aria-label="Jump to a category" data-jump>
+    <span class="cat-jump-label">Go to</span>
+    ${categories.map(c => `<button type="button" class="chip" data-jump-to="${esc(c.id)}"><i class="chip-dot" style="background:${colorOf(c.id)}"></i>${esc(c.name)}<span class="jump-count">${products.filter(p => p.category_id === c.id).length}</span></button>`).join('')}
+  </nav>`;
+}
 
 export function productsHtml(categories, products, colorOf) {
   if (!categories.length) return '<div class="panel empty"><b>No categories yet.</b>Add a category first.</div>';
-  return categories.map(c => {
+  return jumpBarHtml(categories, products, colorOf) + categories.map(c => {
     const list = products.filter(p => p.category_id === c.id);
-    return `<div class="panel menu-panel"><div class="panel-head"><h2><i class="chip-dot" style="background:${colorOf(c.id)}"></i>${esc(c.name)}</h2><span class="muted small">${list.length} product${list.length === 1 ? '' : 's'}${c.active ? '' : ' · <span class="badge">Category hidden</span>'}</span></div>
+    return `<div class="panel menu-panel" data-cat-panel="${esc(c.id)}"><div class="panel-head"><h2><i class="chip-dot" style="background:${colorOf(c.id)}"></i>${esc(c.name)}</h2><span class="muted small">${list.length} product${list.length === 1 ? '' : 's'}${c.active ? '' : ' · <span class="badge">Category hidden</span>'}</span></div>
       ${list.length ? `<div class="table-wrap"><table class="menu-table">${cols('pic', 'name', 'money', 'status', 'act')}
       <thead><tr><th></th><th>Product</th><th class="num">Price</th><th>Status</th><th></th></tr></thead><tbody>
       ${list.map(p => `<tr class="click" data-edit="${esc(p.id)}"><td>${thumb(p, c.name)}</td><td class="name-cell"><b>${esc(p.name)}</b>${p.active ? '' : '<span class="m-status"><span class="badge">Hidden</span></span>'}</td>

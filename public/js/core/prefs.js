@@ -7,7 +7,8 @@ const phone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 
 const DEFAULTS = {
   theme: 'auto',             // auto | light | dark
-  cardSize: 'm',             // s | m | l
+  cardSize: 'm',             // s | m | l (Settings → Product cards)
+  posView: 'grid',           // grid (photo cards) | list (menu board), switched on the POS
   deviceName: phone ? 'Phone' : 'Laptop',
   prefix: '',                // receipt prefix given by the server at sign-in (L for Laptop, P for Phone…)
   token: '',                 // this device's sign-in key

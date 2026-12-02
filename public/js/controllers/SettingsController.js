@@ -19,7 +19,10 @@ export function mount(el) {
   renderSync(); renderInstall();
   on('sync', renderSync);
   on('install', renderInstall);
-  on('prefs', k => { if (k === 'prefix') $('[data-prefix]').textContent = prefs.prefix || '?'; });
+  on('prefs', k => {
+    if (k === 'prefix') $('[data-prefix]').textContent = prefs.prefix || '?';
+    el.querySelectorAll(`[data-seg="${k}"] [data-v]`).forEach(b => b.classList.toggle('on', b.dataset.v === prefs[k])); // changed elsewhere (the POS switch)
+  });
   on('shop', () => { const f = $('[data-shop]'); for (const [k, v] of Object.entries(Shop.get())) { const i = f.querySelector(`[name=${k}]`); if (i && document.activeElement !== i) i.value = v; } });
 
   el.addEventListener('click', async e => {

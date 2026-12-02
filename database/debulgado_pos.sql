@@ -137,7 +137,7 @@ CREATE TABLE orders (
   discount        DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   discount_label  VARCHAR(60)   NULL,                  -- e.g. Senior citizen 20%
   total           DECIMAL(10,2) NOT NULL,
-  payment_method  VARCHAR(10)   NOT NULL,              -- cash / gcash
+  payment_method  VARCHAR(10)   NOT NULL,              -- cash / gcash (gcash = Online payment on screen: GCash, Maya, bank transfer…)
   amount_tendered DECIMAL(10,2) NULL,                  -- cash only
   change_due      DECIMAL(10,2) NULL,                  -- cash only
   gcash_ref       VARCHAR(60)   NULL,                  -- optional
@@ -289,7 +289,7 @@ CREATE TABLE expenses (
   category      VARCHAR(20)   NOT NULL,              -- supplies / rent / utilities / salaries / equipment / other
   description   VARCHAR(200)  NOT NULL,
   amount        DECIMAL(10,2) NOT NULL,
-  paid_with     VARCHAR(10)   NOT NULL,              -- drawer (cash from the register) / gcash / other
+  paid_with     VARCHAR(10)   NOT NULL,              -- drawer (cash from the register) / gcash (online payment) / other
   stock_item_id VARCHAR(64)   NULL,                  -- set when recorded with a stock delivery (Inventory)
   device_name   VARCHAR(60)   NULL,
   created_at    VARCHAR(30)   NOT NULL,              -- UTC

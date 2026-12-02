@@ -20,7 +20,7 @@ export function receiptHtml(o) {
     <div class="sep"></div>
     ${o.discount ? `<div class="r"><span>Subtotal</span><span>${peso(o.subtotal)}</span></div><div class="r"><span>Less: ${esc(o.discount_label)}</span><span>−${peso(o.discount)}</span></div>` : ''}
     <div class="r tot"><span>TOTAL</span><span>${peso(o.total)}</span></div>
-    <div class="r"><span>Payment</span><span>${o.payment_method === 'gcash' ? 'GCash' : 'Cash'}</span></div>
+    <div class="r"><span>Payment</span><span>${o.payment_method === 'gcash' ? 'Online payment' : 'Cash'}</span></div>
     ${o.payment_method === 'cash' ? `<div class="r"><span>Tendered</span><span>${peso(o.tendered)}</span></div><div class="r"><span>Change</span><span>${peso(o.change_due)}</span></div>`
       : o.payment_ref ? `<div class="r"><span>Reference</span><span>${esc(o.payment_ref)}</span></div>` : ''}
     <div class="sep"></div>

@@ -84,13 +84,13 @@ export function sheetHtml({ lines, sum, service, name, note, addonsFor, open }) 
     <div class="c-sheet-head"><h2>Your order</h2><button class="x" data-close-sheet aria-label="Close">×</button></div>
     <div class="lines">${lines.length ? lines.map((l, i) => {
       const options = addonsFor(l.product);
-      return `<div class="line">
-        <div class="line-top"><span class="line-name">${esc(l.product.name)}</span><span>${peso(l.unit * l.qty)}</span></div>
-        <div class="line-ctl"><button class="qbtn" data-dec="${i}" aria-label="One less">−</button><b>${l.qty}</b><button class="qbtn" data-inc="${i}" aria-label="One more">+</button>
-          <span class="muted small">× ${peso(l.unit)}</span></div>
+      return `<div class="line"><div class="line-main">
+        <div class="line-top"><span class="line-name">${esc(l.product.name)}</span><b class="line-price">${peso(l.unit * l.qty)}</b></div>
+        <div class="line-sub">${peso(l.unit)} each</div>
+        <div class="line-ctl"><div class="qty-pill"><button class="qbtn minus" data-dec="${i}" aria-label="One less ${esc(l.product.name)}">−</button><b>${l.qty}</b><button class="qbtn plus" data-inc="${i}" aria-label="One more ${esc(l.product.name)}">+</button></div></div>
         ${options.length ? `<div class="addon-toggles">${options.map(a => { const on = l.addons.some(x => x.id === a.id);
           return `<button data-line="${i}" data-addon="${esc(a.id)}" class="${on ? 'on' : ''}" aria-pressed="${on}">${on ? '✓' : '+'} ${esc(a.name)} ${peso(a.price)}</button>`; }).join('')}</div>` : ''}
-      </div>`; }).join('') : '<div class="empty">Nothing yet. Tap a drink to add it.</div>'}</div>
+      </div></div>`; }).join('') : '<div class="empty">Nothing yet. Tap a drink to add it.</div>'}</div>
     <div class="c-sheet-foot">
       <div class="seg wide" role="group" aria-label="Dine-in or take-out"><button data-service="dine-in" class="${service === 'dine-in' ? 'on' : ''}">Dine-in</button><button data-service="take-out" class="${service === 'take-out' ? 'on' : ''}">Take-out</button></div>
       <label class="f c-name"><span>Your name <span class="req">(required)</span></span>

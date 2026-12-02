@@ -45,7 +45,7 @@ export async function create({ lines, service, discount, payment, seniorRate, cu
     id: uuid(), number: await nextNumber(), device: prefs.deviceName, cashier: prefs.cashier || null,
     created_at: localDateTime(now), date: localDate(now), service: service === 'take-out' ? 'take-out' : 'dine-in',
     ...t, payment_method: cash ? 'cash' : 'gcash', tendered, change_due: cash ? tendered - t.total : null,
-    payment_ref: cash ? null : (String(payment.ref || '').trim() || null), // GCash reference is optional
+    payment_ref: cash ? null : (String(payment.ref || '').trim() || null), // online payment (GCash, Maya…) reference is optional
     customer_name: customer?.name || null, online_order_id: customer?.onlineOrderId || null, // orders sent from a customer's phone
     status: 'paid', void_reason: null, voided_at: null, updated_at: nowIso(), dirty: 1,
     items: lines.map(l => {

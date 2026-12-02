@@ -11,6 +11,23 @@ export const PRESETS = {
   year: ['This year', () => ({ from: localDate().slice(0, 4) + '-01-01', to: localDate() })],
 };
 
+/** Longer names, for the "Date range" dropdown. */
+const LONG = { today: 'Today', yesterday: 'Yesterday', '7d': 'Last 7 days', '30d': 'Last 30 days', month: 'This month', year: 'This year' };
+
+/** A labelled "Date range" dropdown; the From / To boxes only show for "Custom date range…".
+ *  Works with bindRange like rangeHtml. */
+export function rangeSelectHtml(state) {
+  const custom = !state.preset;
+  return `<div class="range-select">
+    <label class="select-wrap"><span>Date range</span>
+      <select data-preset>${Object.keys(PRESETS).map(k => `<option value="${k}" ${state.preset === k ? 'selected' : ''}>${LONG[k] || PRESETS[k][0]}</option>`).join('')}
+        <option value="" ${custom ? 'selected' : ''}>Custom date range…</option></select></label>
+    <div class="custom-dates ${custom ? '' : 'hidden'}" data-custom>
+      <label class="select-wrap"><span>From</span><input type="date" data-k="from" value="${state.from}"></label>
+      <label class="select-wrap"><span>To</span><input type="date" data-k="to" value="${state.to}"></label></div>
+  </div>`;
+}
+
 /** Bring a remembered state's dates up to date (for relative presets). */
 export function resolveRange(state) {
   if (state.preset && PRESETS[state.preset]) Object.assign(state, PRESETS[state.preset][1]());
@@ -39,6 +56,7 @@ export function bindRange(el, state, onChange) {
     resolveRange(state);
     el.querySelector('[data-k=from]').value = state.from;
     el.querySelector('[data-k=to]').value = state.to;
+    el.querySelector('[data-custom]')?.classList.toggle('hidden', !!state.preset);
     state.save(); onChange();
   });
 }

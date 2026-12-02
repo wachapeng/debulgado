@@ -7,12 +7,17 @@ import { ICON } from './icons.js';
 export { ICON, productIcon } from './icons.js';
 
 // ---------- Toasts ----------
+/** A notification in the middle of the screen: green, or red when something went wrong.
+ *  It never blocks taps, and goes away by itself (errors stay a little longer, so they can be read). */
 export function toast(message, kind = '') {
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
-  el.innerHTML = (kind === 'good' ? ICON.check : '') + `<span>${esc(message)}</span>`;
-  document.getElementById('toasts').append(el);
-  setTimeout(() => el.remove(), kind === 'bad' ? 4500 : 2800);
+  el.setAttribute('role', kind === 'bad' ? 'alert' : 'status');
+  el.innerHTML = (kind === 'bad' ? '<span class="t-icon" aria-hidden="true">!</span>' : ICON.check) + `<span>${esc(message)}</span>`;
+  const box = document.getElementById('toasts');
+  while (box.children.length >= 3) box.firstElementChild.remove(); // at most three at a time
+  box.append(el);
+  setTimeout(() => el.remove(), kind === 'bad' ? 5000 : 3000);
 }
 export const fail = e => toast(e?.message || String(e), 'bad');
 
@@ -26,7 +31,20 @@ export function modal({ title, body, actions = [], size = '', onOpen, autofocus 
     <div class="modal-body">${body}</div>
     ${actions.length ? `<div class="modal-foot">${actions.map((a, i) => `<button class="btn ${a.cls || ''}" data-i="${i}">${esc(a.label)}</button>`).join('')}</div>` : ''}
   </div>`;
-  const close = () => { back.remove(); document.removeEventListener('keydown', onKey); back.onClose?.(); };
+  // Switching options inside a window (Cash / Online payment, Received / Counted…) must not make it jump:
+  // it may grow, but it never shrinks while it is open.
+  const box = back.querySelector('.modal');
+  let tallest = 0;
+  const sizer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+    const h = box.getBoundingClientRect().height;
+    if (h > tallest + 0.5) { tallest = h; box.style.minHeight = `min(${Math.ceil(h)}px, calc(100dvh - 32px))`; }
+  }) : null;
+  sizer?.observe(box);
+  const opener = document.activeElement; // focus goes back here when the window closes
+  const close = () => {
+    sizer?.disconnect(); back.remove(); document.removeEventListener('keydown', onKey); back.onClose?.();
+    if (opener?.isConnected && opener.matches?.('button, a, [tabindex]') && !document.querySelector('.modal-back')) opener.focus({ preventScroll: true });
+  };
   const onKey = e => { if (e.key === 'Escape' && [...document.querySelectorAll('.modal-back')].pop() === back) close(); }; // only the top window
   document.addEventListener('keydown', onKey);
   back.addEventListener('click', async e => {
@@ -88,7 +106,7 @@ export function celebrate(order, { onReceipt } = {}) {
     <div class="paid-title">Payment received</div>
     <div class="paid-total">${peso(order.total)}</div>
     ${cash ? `<div class="paid-change">${order.change_due ? `Change ${peso(order.change_due)}` : 'No change'}</div>`
-      : `<div class="paid-change">GCash${order.payment_ref ? ' · ref ' + esc(order.payment_ref) : ''}</div>`}
+      : `<div class="paid-change">Online payment${order.payment_ref ? ' · ref ' + esc(order.payment_ref) : ''}</div>`}
     <div class="paid-meta">${order.customer_name ? `<b>${esc(order.customer_name)}</b> · ` : ''}Order ${esc(order.number)} · ${order.service === 'take-out' ? 'Take-out' : 'Dine-in'} · ${itemCount(order)}</div>
     <div class="paid-actions"><button data-a="receipt">Receipt</button><button class="go" data-a="new">New order</button></div>
     <div class="paid-timer"><i style="animation-duration:${ms}ms"></i></div>

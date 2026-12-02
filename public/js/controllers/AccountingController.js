@@ -23,6 +23,7 @@ export function mount(el) {
     if (e.target.closest('[data-add-expense]')) return editExpense({});
     if (e.target.closest('[data-count]')) return countCash();
     if (e.target.closest('[data-export]')) return exportCsv();
+    if (e.target.closest('[data-export-expenses]')) return downloadExpenses();
     const ex = e.target.closest('[data-expense]'); if (ex) return editExpense(Accounts.expense(ex.dataset.expense));
     const rc = e.target.closest('[data-remove-count]'); if (rc) return removeCount(rc.dataset.removeCount);
   });
@@ -55,6 +56,9 @@ async function load() {
   if (st.from === st.to) { // one day: show the cash drawer for it
     const counted = Accounts.countFor(st.from);
     box = { ...(await drawerOf(st.from, counted ? counted.opening : Accounts.lastOpening())), count: counted };
+  } else if (data.counts.length) { // longer ranges: the latest count in them
+    const last = data.counts[0], row = data.rows.find(r => r.date === last.date);
+    box = { expected: row ? last.opening + row.cash - row.drawerOut : last.expected, count: last };
   }
   const scroll = root.scrollTop;
   body.innerHTML = View.bodyHtml(data, box);
@@ -154,14 +158,14 @@ function exportCsv() {
   const m = modal({ title: 'Download CSV', size: 'narrow', autofocus: false, body: View.exportHtml(data), actions: [{ label: 'Close' }] });
   m.addEventListener('click', async e => {
     const b = e.target.closest('[data-csv]'); if (!b) return;
-    if (b.dataset.csv === 'days') downloadDays(); else await downloadEntries();
+    if (b.dataset.csv === 'days') downloadDays(); else if (b.dataset.csv === 'expenses') downloadExpenses(); else await downloadEntries();
     m.close();
   });
 }
 
 function downloadDays() {
-  const head = ['Date', 'Receipts', 'Gross sales', 'Discounts', 'Net sales', 'Cash sales', 'GCash sales', 'Voided receipts', 'Expenses',
-    'Expenses paid from the drawer', 'Profit', 'Starting cash', 'Expected cash', 'Counted cash', 'Over / short', 'Counted by', 'Count note'];
+  const head = ['Date', 'Receipts', 'Gross sales', 'Discounts', 'Net sales', 'Cash sales', 'Online payment sales', 'Voided receipts', 'Expenses',
+    'Expenses paid from the drawer', 'Balance estimate (sales - expenses)', 'Starting cash', 'Expected cash', 'Counted cash', 'Over / short', 'Counted by', 'Count note'];
   const rows = [...data.rows].reverse().map(r => [r.date, r.receipts, money(r.gross), money(r.discounts), money(r.sales), money(r.cash), money(r.gcash),
     r.voids, money(r.expenses), money(r.drawerOut), money(r.profit), r.count ? money(r.count.opening) : '', r.count ? money(r.drawer.expected) : '',
     r.count ? money(r.count.counted) : '', r.count ? money(r.difference) : '', r.count?.counted_by || '', r.count?.note || '']);
@@ -178,14 +182,23 @@ async function downloadEntries() {
   const sales = (await Orders.inRange(data.from, data.to)).filter(o => o.status === 'paid');
   const entries = [
     ...sales.map(o => ({ key: o.date + ' ' + o.created_at.slice(11), row: [o.date, o.created_at.slice(11, 16), 'Sale', o.number,
-      itemsText(o) + (o.customer_name ? ` (for ${o.customer_name})` : ''), 'Sales', o.payment_method === 'gcash' ? 'GCash' : 'Cash', money(o.total), '', o.device || ''] })),
+      itemsText(o) + (o.customer_name ? ` (for ${o.customer_name})` : ''), 'Sales', o.payment_method === 'gcash' ? 'Online payment' : 'Cash', money(o.total), '', o.device || ''] })),
     ...data.expenses.map(e => ({ key: e.date + ' 99', row: [e.date, '', 'Expense', '', e.description, Accounts.CATEGORIES[e.category] || 'Other',
       Accounts.PAID_WITH[e.paid_with] || 'Other', '', money(e.amount), e.device || ''] })),
   ].sort((a, b) => a.key.localeCompare(b.key));
   const moneyIn = sales.reduce((s, o) => s + o.total, 0), moneyOut = data.expenses.reduce((s, e) => s + e.amount, 0);
   const rows = [...entries.map(x => x.row), ['Total', '', '', '', '', '', '', money(moneyIn), money(moneyOut), ''],
-    ['Profit (money in - money out)', '', '', '', '', '', '', money(moneyIn - moneyOut), '', '']];
+    ['Balance estimate (money in - money out)', '', '', '', '', '', '', money(moneyIn - moneyOut), '', '']];
   downloadCsv(`accounting_entries_${data.from}_to_${data.to}.csv`, ['Date', 'Time', 'Type', 'Receipt', 'Description', 'Category', 'Paid with',
     'Money in', 'Money out', 'Device'], rows);
   toast(`Downloaded ${sales.length} sales and ${data.expenses.length} expenses`, 'good');
+}
+
+function downloadExpenses() {
+  if (!data?.expenses.length) return toast('No expenses for these dates.', 'bad');
+  const rows = [...data.expenses].reverse().map(e => [e.date, Accounts.CATEGORIES[e.category] || 'Other', e.description,
+    Accounts.PAID_WITH[e.paid_with] || 'Other', money(e.amount), e.stock_item_id ? 'Yes' : '', e.device || '']);
+  rows.push(['Total', '', '', '', money(data.expenses.reduce((t, e) => t + e.amount, 0)), '', '']);
+  downloadCsv(`expenses_${data.from}_to_${data.to}.csv`, ['Date', 'Category', 'Description', 'Paid with', 'Amount', 'From Inventory', 'Device'], rows);
+  toast(`Downloaded ${data.expenses.length} expense${data.expenses.length === 1 ? '' : 's'}`, 'good');
 }

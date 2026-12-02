@@ -25,17 +25,55 @@ export function mount(el) {
     render();
   });
   el.querySelector('[data-add]').addEventListener('click', () => edit(null));
-  el.querySelector('[data-body]').addEventListener('click', e => { const r = e.target.closest('[data-edit]'); if (r) edit(r.dataset.edit); });
+  el.querySelector('[data-body]').addEventListener('click', e => {
+    const j = e.target.closest('[data-jump-to]'); if (j) return jumpTo(j.dataset.jumpTo);
+    const r = e.target.closest('[data-edit]'); if (r) edit(r.dataset.edit);
+  });
+  // While scrolling, the chip of the category on screen lights up.
+  let ticking = false;
+  scroller().addEventListener('scroll', () => {
+    if (ticking || Date.now() < jumpingUntil) return; // during a jump the chosen chip stays lit
+    ticking = true; requestAnimationFrame(() => { ticking = false; markCurrent(); });
+  }, { passive: true });
   on('menu', render);
   render();
 }
-export function show() {}
+
+// ---------- quick access to a category (Products tab) ----------
+const scroller = () => root.closest('.screen') || root;
+const motion = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+let jumpingUntil = 0;
+function jumpTo(id) {
+  const panel = root.querySelector(`[data-cat-panel="${CSS.escape(id)}"]`); if (!panel) return;
+  const bar = root.querySelector('[data-jump]');
+  const top = panel.getBoundingClientRect().top - scroller().getBoundingClientRect().top + scroller().scrollTop - (bar ? bar.offsetHeight + 12 : 12);
+  jumpingUntil = Date.now() + 700;
+  scroller().scrollTo({ top, behavior: motion() });
+  markCurrent(id);
+}
+function markCurrent(forced) {
+  const bar = root.querySelector('[data-jump]'); if (!bar) return;
+  let current = forced;
+  if (!current && scroller().clientHeight) { // a hidden screen has no positions: it is worked out again in show()
+    const box = scroller().getBoundingClientRect(), line = box.top + bar.offsetHeight + (box.height - bar.offsetHeight) * 0.3; // the category filling the upper third
+    for (const p of root.querySelectorAll('[data-cat-panel]')) if (p.getBoundingClientRect().top <= line) current = p.dataset.catPanel;
+  }
+  current ||= root.querySelector('[data-cat-panel]')?.dataset.catPanel;
+  bar.querySelectorAll('[data-jump-to]').forEach(b => {
+    const on = b.dataset.jumpTo === current;
+    b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'true' : 'false');
+    // On a phone the chips scroll sideways: keep the lit one in view.
+    if (on && bar.scrollWidth > bar.clientWidth && (b.offsetLeft < bar.scrollLeft || b.offsetLeft + b.offsetWidth > bar.scrollLeft + bar.clientWidth))
+      bar.scrollTo({ left: b.offsetLeft - (bar.clientWidth - b.offsetWidth) / 2, behavior: motion() });
+  });
+}
+export function show() { if (st.tab === 'products') markCurrent(); }
 export function hide() {}
 
 function render() {
   root.querySelector('[data-add]').textContent = View.addLabel(st.tab);
   const body = root.querySelector('[data-body]');
-  if (st.tab === 'products') body.innerHTML = View.productsHtml(Menu.categories(), Menu.products(), Menu.colorOf);
+  if (st.tab === 'products') { body.innerHTML = View.productsHtml(Menu.categories(), Menu.products(), Menu.colorOf); markCurrent(); }
   if (st.tab === 'addons') body.innerHTML = View.addonsHtml(Menu.addons(), Menu.categoryName);
   if (st.tab === 'categories') body.innerHTML = View.categoriesHtml(Menu.categories(), Menu.products(), Menu.colorOf);
 }

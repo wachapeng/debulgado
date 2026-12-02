@@ -8,11 +8,11 @@ import { ticketChipHtml } from './OnlineView.js';
 export const layout = () => `
   <div class="pos">
     <section aria-label="Products">
-      <div class="page-head"><div><h1>POS / Billing</h1><p>Tap a product to add it to the order.</p></div>
-        <div class="seg" role="group" aria-label="Card size" data-sizes>
-          <button data-size="s" title="Small cards">S</button><button data-size="m" title="Medium cards">M</button><button data-size="l" title="Large cards">L</button></div></div>
+      <div class="page-head"><div><h1>POS / Billing</h1><p>Tap a product to add it to the order.</p></div></div>
       <button class="online-bar for-phone" data-online-bar></button>
-      <div class="pos-tools"><div class="search">${ICON.search}<input data-search placeholder="Search products… (press / )" aria-label="Search products" autocomplete="off"></div></div>
+      <div class="pos-tools"><div class="search">${ICON.search}<input data-search placeholder="Search products… (press / )" aria-label="Search products" autocomplete="off"></div>
+        <div class="seg view" role="group" aria-label="Show products as" data-views>
+          <button data-view="grid" title="Photo grid" aria-label="Photo grid">${ICON.grid}</button><button data-view="list" title="Menu list" aria-label="Menu list">${ICON.list}</button></div></div>
       <div class="chips" data-cats></div>
       <div class="products" data-grid></div>
     </section>
@@ -53,9 +53,24 @@ export function gridHtml(products, { favorites, counts, categoryName, colorOf, s
   }).join('');
 }
 
+/** The menu-board list: one panel per category, each product on one line with a dotted leader to its price. */
+export function boardHtml(products, { groups, counts, stockOf = () => 'ok', query, cat }) {
+  if (!products.length) return gridHtml(products, { favorites: [], counts, categoryName: () => '', colorOf: () => '', query, cat });
+  return `<div class="board">${groups.map(g => `<section class="board-sec" style="--cat:${g.color}" aria-label="${esc(g.name)}">
+      <h3><i class="chip-dot" style="background:${g.color}"></i>${esc(g.name)}<span class="board-count">${g.items.length}</span></h3>
+      ${g.items.map(p => {
+        const n = counts[p.id] || 0, level = stockOf(p);
+        return `<div class="menu-row ${n ? 'in-cart' : ''}" role="button" tabindex="0" data-p="${esc(p.id)}" aria-label="${esc(p.name)}, ${peso(p.price)}${n ? `, ${n} in order` : ''}">
+          <span class="mr-name">${esc(p.name)}${level === 'out' ? ' <span class="stock-tag out">Out</span>' : level === 'low' ? ' <span class="stock-tag low">Low</span>' : ''}</span>
+          <span class="mr-dots" aria-hidden="true"></span><span class="mr-price">${peso(p.price)}</span>
+          <span class="mr-qty">${n ? `<button data-card-dec="${esc(p.id)}" aria-label="One less ${esc(p.name)}">−</button><b>${n}</b>` : ''}<button data-card-inc="${esc(p.id)}" aria-label="One more ${esc(p.name)}">+</button></span>
+        </div>`;
+      }).join('')}</section>`).join('')}</div>`;
+}
+
 // ---------- Order ticket ----------
 export function ticketHtml(v) {
-  const { lines, t, cart, addonsFor, nextNumber, selecting, selected } = v;
+  const { lines, t, cart, addonsFor, nextNumber, selecting, selected, categoryName = () => '', colorOf = () => '' } = v;
   const online = cart.online;
   const items = lines.reduce((s, l) => s + l.qty, 0);
   const allPicked = lines.length && lines.every(l => selected.has(l.key));
@@ -68,16 +83,19 @@ export function ticketHtml(v) {
     ${online ? ticketChipHtml(online.name, online.note) : ''}
     <div class="seg wide" role="group" aria-label="Service"><button data-service="dine-in" class="${cart.service === 'dine-in' ? 'on' : ''}">Dine-in</button><button data-service="take-out" class="${cart.service === 'take-out' ? 'on' : ''}">Take-out</button></div>
     <div class="lines">${lines.length ? lines.map((l, i) => {
-      const options = addonsFor(l.product), picked = selected.has(l.key);
-      return `<div class="line ${selecting && picked ? 'picked' : ''}" data-line-box="${i}">
-        <div class="line-top">
-          ${selecting ? `<input type="checkbox" data-pick="${esc(l.key)}" ${picked ? 'checked' : ''} aria-label="Select ${esc(l.product.name)}">` : ''}
-          <span class="line-name">${esc(l.product.name)}</span><span>${peso(l.unit * l.qty)}</span></div>
-        ${l.addons.length && selecting ? `<div class="muted small">+ ${l.addons.map(a => esc(a.name)).join(', ')}</div>` : ''}
-        ${selecting ? '' : `<div class="line-ctl"><button class="qbtn" data-dec="${i}" aria-label="One less">−</button><b>${l.qty}</b><button class="qbtn" data-inc="${i}" aria-label="One more">+</button>
-          <span class="muted small">× ${peso(l.unit)}</span><span class="spacer"></span><button class="link bad small" data-remove="${i}">Remove</button></div>
-        ${options.length ? `<div class="addon-toggles">${options.map(a => { const on = l.addons.some(x => x.id === a.id);
-          return `<button data-line="${i}" data-addon="${esc(a.id)}" class="${on ? 'on' : ''}" aria-pressed="${on}">${on ? '✓' : '+'} ${esc(a.name)} ${peso(a.price)}</button>`; }).join('')}</div>` : ''}`}
+      const options = addonsFor(l.product), picked = selected.has(l.key), category = categoryName(l.product.category_id), name = esc(l.product.name);
+      return `<div class="line ${selecting && picked ? 'picked' : ''}" data-line-box="${i}" style="--cat:${colorOf(l.product.category_id) || 'var(--muted)'}">
+        ${selecting ? `<input type="checkbox" class="line-pick" data-pick="${esc(l.key)}" ${picked ? 'checked' : ''} aria-label="Select ${name}">` : ''}
+        <div class="line-thumb" aria-hidden="true">${productPicture(l.product, category)}</div>
+        <div class="line-main">
+          <div class="line-top"><span class="line-name">${name}</span><b class="line-price">${peso(l.unit * l.qty)}</b></div>
+          <div class="line-sub">${category ? esc(category) + ' · ' : ''}${peso(l.unit)} each${selecting && l.addons.length ? ` · + ${l.addons.map(a => esc(a.name)).join(', ')}` : ''}</div>
+          ${selecting ? '' : `<div class="line-ctl">
+            <div class="qty-pill"><button class="qbtn minus" data-dec="${i}" aria-label="One less ${name}">−</button><b>${l.qty}</b><button class="qbtn plus" data-inc="${i}" aria-label="One more ${name}">+</button></div>
+            <span class="spacer"></span><button class="link bad small" data-remove="${i}">Remove</button></div>
+          ${options.length ? `<div class="addon-toggles">${options.map(a => { const on = l.addons.some(x => x.id === a.id);
+            return `<button data-line="${i}" data-addon="${esc(a.id)}" class="${on ? 'on' : ''}" aria-pressed="${on}">${on ? '✓' : '+'} ${esc(a.name)} ${peso(a.price)}</button>`; }).join('')}</div>` : ''}`}
+        </div>
       </div>`; }).join('') : '<div class="empty">No items yet. Tap a product to start.</div>'}</div>
     <div class="ticket-foot">
       ${selecting ? `
@@ -96,6 +114,7 @@ export const cartBarHtml = (items, total) => `<span>View order · ${items} item$
 // ---------- Payment window ----------
 export function paymentHtml({ cart, t, items, seniorRate }) {
   const who = cart.online ? `<b>${esc(cart.online.name)}</b> · ` : '';
+  const cash = cart.method !== 'gcash';
   const quick = [...new Set([t.total, Math.ceil(t.total / 5000) * 5000, Math.ceil(t.total / 10000) * 10000, 50000, 100000])]
     .filter(x => x >= t.total && x > 0).slice(0, 4);
   return `<div class="pay-window">
@@ -106,12 +125,21 @@ export function paymentHtml({ cart, t, items, seniorRate }) {
       ${cart.discount.type.startsWith('promo') ? `<input data-discount-value style="width:110px" inputmode="decimal" placeholder="${cart.discount.type === 'promo_pct' ? '%' : '₱'}" value="${esc(cart.discount.value)}" aria-label="Promo amount">` : ''}
     </div></label>
     <div class="pay-total" data-pay-total>${payTotalHtml(t)}</div>
-    <div class="pay-methods" role="group" aria-label="Payment method"><button data-method="cash" class="${cart.method === 'cash' ? 'on' : ''}">${ICON.cash} Cash</button><button data-method="gcash" class="${cart.method === 'gcash' ? 'on' : ''}">${ICON.phone} GCash</button></div>
-    ${cart.method === 'cash' ? `
-      <label class="f"><span>Amount tendered</span><input data-tendered inputmode="decimal" data-autofocus value="${esc(cart.tendered)}" placeholder="Blank = exact amount" autocomplete="off"></label>
-      ${quick.length ? `<div class="quick-cash">${quick.map(x => `<button data-quick="${x / 100}">${x === t.total ? 'Exact' : peso(x)}</button>`).join('')}</div>` : ''}
-      <div class="change" data-change>${changeHtml(t, cart.tendered)}</div>`
-    : `<label class="f"><span>GCash reference no. <span class="muted">(optional)</span></span><input data-ref inputmode="numeric" data-autofocus value="${esc(cart.ref)}" placeholder="e.g. 1234 567 890123" autocomplete="off"></label>`}
+    <div class="pay-methods" role="group" aria-label="Payment method">
+      <button data-method="cash" class="${cash ? 'on' : ''}" aria-pressed="${cash}">${ICON.cash} Cash</button>
+      <button data-method="gcash" class="${cash ? '' : 'on'}" aria-pressed="${!cash}">${ICON.phone} Online payment</button></div>
+    <!-- Both panels always take the same space, so switching never changes the window's size. -->
+    <div class="pay-panels">
+      <div class="pay-panel ${cash ? 'on' : ''}" data-panel="cash" ${cash ? '' : 'inert aria-hidden="true"'}>
+        <label class="f"><span>Amount tendered</span><input data-tendered inputmode="decimal" ${cash ? 'data-autofocus' : ''} value="${esc(cart.tendered)}" placeholder="Blank = exact amount" autocomplete="off"></label>
+        ${quick.length ? `<div class="quick-cash">${quick.map(x => `<button data-quick="${x / 100}">${x === t.total ? 'Exact' : peso(x)}</button>`).join('')}</div>` : ''}
+        <div class="change" data-change>${changeHtml(t, cart.tendered)}</div>
+      </div>
+      <div class="pay-panel ${cash ? '' : 'on'}" data-panel="gcash" ${cash ? 'inert aria-hidden="true"' : ''}>
+        <label class="f"><span>Reference no. <span class="muted">(optional)</span></span><input data-ref inputmode="numeric" ${cash ? '' : 'data-autofocus'} value="${esc(cart.ref)}" placeholder="e.g. 1234 567 890123" autocomplete="off"></label>
+        <p class="muted small pay-online-hint">GCash, Maya, bank transfer or any other online payment. Check that the money arrived before you confirm.</p>
+      </div>
+    </div>
   </div>`;
 }
 

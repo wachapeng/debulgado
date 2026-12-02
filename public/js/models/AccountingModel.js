@@ -16,8 +16,8 @@ export const CATEGORIES = {
   other: 'Other',
 };
 export const CATEGORY_SHORT = { supplies: 'Ingredients', rent: 'Rent', utilities: 'Utilities', salaries: 'Salaries', equipment: 'Equipment', other: 'Other' };
-export const PAID_WITH = { drawer: 'Cash from the drawer', gcash: 'GCash', other: 'Other (bank, owner)' };
-export const PAID_SHORT = { drawer: 'Drawer cash', gcash: 'GCash', other: 'Other' };
+export const PAID_WITH = { drawer: 'Cash from the drawer', gcash: 'Online payment', other: 'Other (bank, owner)' };
+export const PAID_SHORT = { drawer: 'Drawer cash', gcash: 'Online', other: 'Other' };
 export const BILLS = [100000, 50000, 20000, 10000, 5000, 2000]; // ₱1000 … ₱20 bills, in centavos
 
 const cache = { expenses: [], counts: [] };

@@ -106,9 +106,23 @@ Open **Deployments**, click **⋯** on the newest one, then **Redeploy**.
   - It reaches the other devices on the next sync and works offline.
 - **Category colors:** each product card has a thin border around its picture, and a dot, in its category's color.
   - Change a category's color in Menu → Categories → **Edit**.
+- **Photo grid or menu list:** the two buttons next to the search box on the POS.
+  - **Photo grid** shows the product cards with pictures.
+  - **Menu list** shows one panel per category, with each product on one line and its price. Tap a line to add it; **−** and **+** appear once it is on the order.
+  - Each device remembers its choice. It is also in Settings → **Products on the POS**.
+- **Card size** (Small, Medium, Large) is in Settings → **Product cards**. It is no longer on the POS screen.
+- **The order ticket** shows each item's picture, its category, the price in a strong color, and round **−** / **+** buttons.
 - **Taking payment:** tap **Pay** on the order ticket.
-  - The payment window has the discount, Cash or GCash, the amount tendered (or the optional GCash reference), and the change.
+  - The payment window has the discount, **Cash** or **Online payment**, the amount tendered (or the optional reference number), and the change.
+  - **Online payment** covers GCash, Maya, bank transfer and the like. Receipts, History, Statistics and Accounting all say "Online payment".
   - **Confirm payment** records the sale.
+- **Windows never jump:** a pop-up window keeps its size when you switch inside it (Cash ↔ Online payment, Received ↔ Counted ↔ Wasted, Paid with…). Every window has a border around its edge.
+- **Selected means blue:** the chosen category, Dine-in or Take-out, the payment method, add-ons and the products already on the order are bright blue, so they stand out from the brown design.
+- **Notifications** pop up in the middle of the screen: **green** when something worked, **red** when there's a problem.
+  They go away by themselves (3 seconds, or 5 for a problem) and never block a tap.
+- **Menu → Products → Go to:** a row of category chips, each with its number of products, stays at the top while you scroll.
+  - Tap one to jump straight to that category.
+  - The chip of the category on screen lights up blue as you scroll.
 - **Removing items:** **Remove** asks first. To remove several, tap **Select** on the ticket, tick the items, then **Delete**.
 - **Settings → Download database (.sql):** the whole shop database as a MySQL file.
   Import it into phpMyAdmin or XAMPP, or keep it as a backup.
@@ -137,30 +151,40 @@ If a version ever removes a file, the update notes will say which one to delete.
 
 ## Accounting (money in and out)
 
-The **Accounting** screen shows the shop's money for the dates you pick (Today, 7 days, This month…).
+The **Accounting** screen shows the shop's money for the dates you pick.
 
-- **Sales (money in)** come in by themselves from the POS, split into Cash and GCash.
+- **The top band** has **Count the cash** and **Add expense**.
+- **Date range:** Today, Yesterday, Last 7 days, Last 30 days, This month, or **Custom date range…** (From and To boxes appear). **Export CSV** is beside it.
+- **Four cards:**
+  - **Sales received**, split into Cash and Online.
+  - **Recorded expenses**, with how much came from the drawer.
+  - **Operating balance estimate** = sales − recorded expenses. It turns red when expenses are higher.
+  - **Cash drawer:** the last count, with **Exact**, **Short** or **Over**.
+- Below them: the **Daily summary** table, **Recent expenses** (with **Add** and **Export**), **Cash counts** and **Expenses by kind**.
+- **Sales (money in)** come in by themselves from the POS, split into Cash and Online payment.
 - **Expenses (money out):** tap **Add expense** whenever the shop pays for something.
   - Enter the amount, the day it was paid, what it was for (Ingredients & supplies, Rent, Electricity/water/internet, Salaries, Equipment & repairs, Other) and a short description.
-  - **Paid with:** *Drawer cash* (taken from the register), *GCash*, or *Other* (bank, or the owner's own money).
+  - **Paid with:** *Drawer cash* (taken from the register), *Online* (GCash, Maya, bank transfer…), or *Other* (bank, or the owner's own money).
   - Tap an expense to edit or delete it (asks for the manager PIN if one is set).
   - **From Inventory:** when you record a delivery (Inventory → Update stock → **Received**), you can enter **Paid for it**. That amount is added as an expense ("Vanilla syrup: 2 bottles") by itself.
-- **Profit = sales − expenses.** It turns red and says **Loss** when expenses are higher.
 - **Count the cash** (end of day): enter the starting cash (change fund), then how many of each bill (₱1,000 … ₱20) and the coins.
   - **Expected** = starting cash + cash sales − expenses paid from the drawer.
   - It says **Exact**, **Short by ₱50** or **Over by ₱20**, and keeps the count with an optional note.
   - The starting cash you used last time is filled in for you.
   - A wrong count can be removed (manager PIN) and done again.
-- **Day by day:** a table of every day in the range with receipts, sales, cash, GCash, expenses, profit and the cash count.
-- **Download CSV** (opens in Excel or Google Sheets):
-  - **Day by day:** one row per day with sales, cash, GCash, expenses, profit and the cash count, plus a total.
-  - **Every sale and expense:** one row per receipt (money in) and per expense (money out), with totals and the profit.
+- **Daily summary:** a table of every day in the range with paid orders, sales, cash, online, expenses, the balance estimate and the cash count, plus a total row.
+- **Export CSV** (opens in Excel or Google Sheets) asks which file you want:
+  - **Daily summary:** one row per day with sales, cash, online payments, expenses, the balance estimate and the cash count, plus a total.
+  - **Every sale and expense:** one row per receipt (money in) and per expense (money out), with totals and the balance estimate.
+  - **Expenses only:** each expense with its kind, how it was paid and the device, plus a total. **Export** on Recent expenses downloads this one directly.
+- The balance estimate is not a full profit-and-loss statement. Ingredients only count when you record what you paid for them.
 
 Good to know:
 - Expenses and cash counts are saved on the device first (they work offline) and sync to every device.
 - A cash count expects the sales other devices have synced. Let them sync before counting.
 - In CSV files, a name typed on a customer's phone that looks like a spreadsheet formula (`=…`) is written as plain text, so it can never run in Excel.
 - Database tables: `expenses`, `cash_counts`. Report view: `daily_accounts` (sales, expenses and profit per day).
+- In the database, Online payment is still stored as `gcash` (`orders.payment_method`, `expenses.paid_with`), so older sales, devices and reports keep matching. Only the words on screen changed.
 
 ## Inventory (stock and ingredients)
 

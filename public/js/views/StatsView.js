@@ -72,7 +72,7 @@ export function bodyHtml(d, p, st, size = { wide: 720, half: 360 }) {
         <td><div class="track"><div class="fill" style="width:${(x.qty / topQty) * 100}%"></div></div></td><td class="num">${x.qty}</td><td class="num">${peso(x.amount)}</td></tr>`).join('')}</tbody></table></div>
       ${d.products.length > 15 ? `<details style="margin-top:10px"><summary class="link small">Show all ${d.products.length}</summary><table style="margin-top:8px"><tbody>${d.products.slice(15).map((x, i) => `<tr><td class="muted">${i + 16}</td><td>${esc(x.key)}</td><td class="muted">${esc(x.category || '')}</td><td class="num">${x.qty}</td><td class="num">${peso(x.amount)}</td></tr>`).join('')}</tbody></table></details>` : ''}</div>
     <div class="panel"><div class="panel-head"><h2>Payments & service</h2></div>
-      ${barList([...d.payments.map(x => ({ label: x.key === 'gcash' ? 'GCash' : 'Cash', value: x.amount, text: peso(x.amount), sub: `${Math.round(x.amount / totalPay * 100)}% · ${x.orders}` })),
+      ${barList([...d.payments.map(x => ({ label: x.key === 'gcash' ? 'Online payment' : 'Cash', value: x.amount, text: peso(x.amount), sub: `${Math.round(x.amount / totalPay * 100)}% · ${x.orders}` })),
         ...d.services.map(x => ({ label: x.key === 'take-out' ? 'Take-out' : 'Dine-in', value: x.amount, text: peso(x.amount), sub: `${Math.round(x.amount / totalPay * 100)}% · ${x.orders}` }))])}</div>
     <div class="panel"><div class="panel-head"><h2>Average by weekday</h2><span class="muted small">sales per day</span></div>
       ${barList(d.weekdays.filter(w => w.days).map(w => ({ label: DOW[w.dow], value: w.amount / w.days, text: peso(Math.round(w.amount / w.days)), sub: `${w.days} day${w.days > 1 ? 's' : ''}` })))}</div>

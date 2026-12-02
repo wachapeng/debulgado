@@ -44,3 +44,8 @@ export function uuid() {
 /** True inside the Android app (it adds "DebulgadoPOSApp" to the browser name). */
 export const isNative = () => /DebulgadoPOSApp/.test(navigator.userAgent);
 export const isPhoneSized = () => matchMedia('(max-width: 760px)').matches;
+
+/** How a payment method is called on screen. ('gcash' is the code kept in the database from earlier
+ *  versions; it means any online payment: GCash, Maya, bank transfer…) */
+export const PAY_NAME = { cash: 'Cash', gcash: 'Online payment' };
+export const payName = method => PAY_NAME[method] || 'Cash';

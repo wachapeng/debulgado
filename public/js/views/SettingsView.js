@@ -8,8 +8,9 @@ export function layout(p, shop) {
   return `<div class="page-head"><div><h1>Settings</h1><p>Look and feel, this device, syncing, and shop details.</p></div></div>
   <div class="settings">
     <section class="panel"><h2>Appearance</h2><p>Only affects this device.</p><div class="stack">
-      <div class="row"><span style="min-width:120px">Theme</span>${seg('theme', p.theme, [['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']])}</div>
-      <div class="row"><span style="min-width:120px">Product cards</span>${seg('cardSize', p.cardSize, [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']])}</div>
+      <div class="row"><span style="min-width:150px">Theme</span>${seg('theme', p.theme, [['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']])}</div>
+      <div class="row"><span style="min-width:150px">Product cards</span>${seg('cardSize', p.cardSize, [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']])}</div>
+      <div class="row"><span style="min-width:150px">Products on the POS</span>${seg('posView', p.posView, [['grid', 'Photo grid'], ['list', 'Menu list']])}</div>
       <label class="check"><input type="checkbox" data-pref="sound" ${p.sound ? 'checked' : ''}> Play a sound when a payment goes through</label></div></section>
 
     <section class="panel"><h2>This device</h2><p>Shown on receipts and in History, so you can tell devices apart.</p><div class="stack">

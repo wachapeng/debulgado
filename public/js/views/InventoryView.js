@@ -33,7 +33,7 @@ export function summaryHtml({ count, low, out, value }) {
 export function listHtml(rows, { usedIn }) {
   if (!rows.length) return `<div class="panel empty"><b>No stock items here.</b>Tap “Add item” and scan the item's barcode, or scan it with a USB scanner.</div>`;
   return `<div class="panel table-wrap"><table class="menu-table inv-table">
-    <colgroup><col class="c-name"><col class="c-qty"><col class="c-money"><col class="c-used"><col class="c-inv-act"></colgroup>
+    <colgroup><col class="col-name"><col class="col-qty"><col class="col-money"><col class="col-used"><col class="col-inv-act"></colgroup>
     <thead><tr><th>Item</th><th class="num">In stock</th><th class="num">Low at</th><th>Used in</th><th></th></tr></thead><tbody>
     ${rows.map(({ item, qty, level }) => {
       const [kind, label] = LEVEL[level], used = usedIn(item.id);
@@ -76,8 +76,8 @@ export const updateHtml = (item, qty, mode, inPack) => `<div class="stack">
         : `<span class="muted">${esc(item.unit)}</span>`}</div></label>
   <p class="muted small" data-preview style="margin:0"></p>
   ${field('Note (optional)', '<input name="note" maxlength="200" placeholder="e.g. delivery from supplier, spilled">')}
-  ${mode === 'receive' ? `<div class="grid2 paid-row">${field('Paid for it (₱, optional)', '<input name="paid" inputmode="decimal" autocomplete="off" placeholder="Goes to Accounting">')}
-    ${field('Paid with', `<select name="paid_with">${Object.entries(PAID_SHORT).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>`)}</div>` : ''}
+  <div class="grid2 paid-row ${mode === 'receive' ? '' : 'reserve'}" ${mode === 'receive' ? '' : 'inert aria-hidden="true"'}>${field('Paid for it (₱, optional)', '<input name="paid" inputmode="decimal" autocomplete="off" placeholder="Goes to Accounting">')}
+    ${field('Paid with', `<select name="paid_with">${Object.entries(PAID_SHORT).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>`)}</div>
   <section class="inv-history" data-history><h3>Recent changes</h3><div data-history-body class="muted small">Loading…</div></section></div>`;
 
 const REASON = { start: 'Starting stock', receive: 'Received', count: 'Counted', waste: 'Wasted', sale: 'Sale', void: 'Void (put back)' };

@@ -34,7 +34,7 @@ export function mount(el) {
   on('online', renderOnline);
   setInterval(renderOnline, 15000); // orders move to "waiting over 7 min" as time passes
   on('inventory', () => renderGrid()); // low / out-of-stock tags
-  on('prefs', k => { if (['cardSize', 'favorites'].includes(k)) { renderCats(); renderGrid(); } if (k === 'prefix') refreshNumber(); });
+  on('prefs', k => { if (['cardSize', 'favorites', 'posView'].includes(k)) { renderViews(); renderCats(); renderGrid(); } if (k === 'prefix') refreshNumber(); });
   document.addEventListener('keydown', e => {
     if (visible && e.key === '/' && !/input|textarea|select/i.test(document.activeElement.tagName)) { e.preventDefault(); $('[data-search]').focus(); }
   });
@@ -73,7 +73,7 @@ async function refreshNumber() {
 }
 
 // ---------- rendering ----------
-function renderAll() { renderSizes(); renderCats(); renderGrid(); renderTicket(); renderOnline(); }
+function renderAll() { renderViews(); renderCats(); renderGrid(); renderTicket(); renderOnline(); }
 function renderOnline() {
   const s = Online.state;
   const waiting = Online.live().filter(o => o.id !== cart.online?.id && !Online.isLate(o)).length;
@@ -83,7 +83,9 @@ function renderOnline() {
     b.classList.toggle('closed', !s.open);
   });
 }
-function renderSizes() { root.querySelectorAll('[data-size]').forEach(b => b.classList.toggle('on', b.dataset.size === prefs.cardSize)); }
+function renderViews() {
+  root.querySelectorAll('[data-view]').forEach(b => { const on = b.dataset.view === prefs.posView; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+}
 function renderCats() {
   const cats = Menu.categories({ activeOnly: true });
   if (ui.cat === 'fav' && !prefs.favorites.length) ui.cat = 'all';
@@ -97,12 +99,23 @@ function visibleProducts() {
     (!q || p.name.toLowerCase().includes(q) || Menu.categoryName(p.category_id).toLowerCase().includes(q)));
 }
 function counts() { const c = {}; for (const l of cart.lines) c[l.product_id] = (c[l.product_id] || 0) + l.qty; return c; }
+/** The products: photo cards (grid) or the menu-board list, as chosen with the switch next to the search. */
 function renderGrid() {
-  const grid = $('[data-grid]');
+  const grid = $('[data-grid]'), products = visibleProducts(), stockOf = p => Stock.levelFor(p.recipe);
   grid.dataset.size = prefs.cardSize;
-  grid.innerHTML = View.gridHtml(visibleProducts(), { favorites: prefs.favorites, counts: counts(), categoryName: Menu.categoryName, colorOf: Menu.colorOf, stockOf: p => Stock.levelFor(p.recipe), query: ui.q, cat: ui.cat });
+  grid.dataset.view = prefs.posView === 'list' ? 'list' : 'grid';
+  if (grid.dataset.view === 'list') {
+    const cats = Menu.categories();
+    const groups = ui.cat === 'fav' ? [{ id: 'fav', name: 'Favorites', color: '#d99a1e', items: products }]
+      : [...cats.map(c => ({ id: c.id, name: c.name, color: Menu.colorOf(c.id), items: products.filter(p => p.category_id === c.id) })),
+        { id: 'other', name: 'Other', color: 'var(--muted)', items: products.filter(p => !cats.some(c => c.id === p.category_id)) }].filter(g => g.items.length);
+    grid.innerHTML = View.boardHtml(products, { groups, counts: counts(), stockOf, query: ui.q, cat: ui.cat });
+    return;
+  }
+  grid.innerHTML = View.gridHtml(products, { favorites: prefs.favorites, counts: counts(), categoryName: Menu.categoryName, colorOf: Menu.colorOf, stockOf, query: ui.q, cat: ui.cat });
 }
 function renderGridCounts() {
+  if (prefs.posView === 'list') return renderGrid(); // the list shows − n + only on rows that are in the order
   const c = counts();
   root.querySelectorAll('.prod[data-p]').forEach(el => { const n = c[el.dataset.p] || 0; el.classList.toggle('in-cart', !!n); el.querySelector('.count').textContent = n; });
 }
@@ -111,7 +124,7 @@ function renderTicket() {
   for (const k of [...selected]) if (!ls.some(l => l.key === k)) selected.delete(k);
   if (!ls.length) selecting = false;
   const tk = $('[data-ticket]');
-  tk.innerHTML = View.ticketHtml({ lines: ls, t, cart, addonsFor: Menu.addonsFor, nextNumber, selecting, selected });
+  tk.innerHTML = View.ticketHtml({ lines: ls, t, cart, addonsFor: Menu.addonsFor, nextNumber, selecting, selected, categoryName: Menu.categoryName, colorOf: Menu.colorOf });
   tk.classList.toggle('selecting', selecting);
   const bar = $('[data-cart-bar]'), items = itemCount(ls);
   bar.classList.toggle('hidden', !items);
@@ -271,7 +284,7 @@ function openPayment() {
   m.addEventListener('click', e => {
     const b = e.target.closest('[data-pay-body] button'); if (!b) return;
     const d = b.dataset;
-    if (d.method) { cart.method = d.method; cart.save(); draw(); if (!touch()) m.querySelector('[data-tendered], [data-ref]')?.focus(); }
+    if (d.method) { cart.method = d.method; cart.save(); draw(); if (!touch()) m.querySelector('.pay-panel.on input')?.focus(); }
     if (d.quick) { cart.tendered = d.quick; cart.save(); m.querySelector('[data-tendered]').value = d.quick; refresh(); }
   });
   m.addEventListener('input', e => {
@@ -289,7 +302,7 @@ function openPayment() {
 // ---------- events ----------
 function bind() {
   $('[data-search]').addEventListener('input', e => { ui.q = e.target.value; ui.save(); renderGrid(); });
-  $('[data-sizes]').addEventListener('click', e => { const s = e.target.dataset.size; if (s) { setPref('cardSize', s); renderSizes(); } });
+  $('[data-views]').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b && b.dataset.view !== prefs.posView) setPref('posView', b.dataset.view); });
   $('[data-cats]').addEventListener('click', e => { const c = e.target.closest('[data-cat]'); if (c) { ui.cat = c.dataset.cat; ui.save(); renderCats(); renderGrid(); } });
   const grid = $('[data-grid]');
   grid.addEventListener('click', e => {
