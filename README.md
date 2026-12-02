@@ -25,6 +25,8 @@ public/                   the views: the app that runs in the browser
   js/models  js/views  js/controllers  js/services
   js/order/               the customer's order page (model, view, controller)
   js/vendor/              QR code and barcode libraries (see README.txt there)
+  css/app.css             the whole look (colors, outlines, shadows, phone layout)
+  fonts/                  Karla and Playfair Display SC, bundled so the app looks right offline
 ```
 
 ## Put it online (one time, about 15 minutes)
@@ -116,6 +118,11 @@ Open **Deployments**, click **⋯** on the newest one, then **Redeploy**.
   - The payment window has the discount, **Cash** or **Online payment**, the amount tendered (or the optional reference number), and the change.
   - **Online payment** covers GCash, Maya, bank transfer and the like. Receipts, History, Statistics and Accounting all say "Online payment".
   - **Confirm payment** records the sale.
+- **The look:** bold outlines and solid offset shadows ("neubrutalism" from the ui-ux-pro-max design guide), in the shop's own colors.
+  - Buttons, cards and chips sit on a solid shadow and press down into it when tapped.
+  - Headings use Playfair Display SC (small capitals, like a printed menu). Everything else uses Karla. Both are in `public/fonts`, so they work offline.
+  - Prices and category names are in the coffee-brown accent (gold in dark mode).
+  - Light, dark and "Match device" all work as before (Settings → Theme).
 - **Windows never jump:** a pop-up window keeps its size when you switch inside it (Cash ↔ Online payment, Received ↔ Counted ↔ Wasted, Paid with…). Every window has a border around its edge.
 - **Selected means blue:** the chosen category, Dine-in or Take-out, the payment method, add-ons and the products already on the order are bright blue, so they stand out from the brown design.
 - **Notifications** pop up in the middle of the screen: **green** when something worked, **red** when there's a problem.
