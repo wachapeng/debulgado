@@ -16,7 +16,9 @@ export function layout(p, shop) {
     <section class="panel"><h2>This device</h2><p>Shown on receipts and in History, so you can tell devices apart.</p><div class="stack">
       <div class="grid2">${field('Device name', `<input data-pref="deviceName" value="${esc(p.deviceName)}" maxlength="60" placeholder="e.g. Counter laptop">`)}
         ${field('Cashier on duty', `<input data-pref="cashier" value="${esc(p.cashier)}" maxlength="60" placeholder="e.g. Juan">`)}</div>
-      <p class="muted small" style="margin:0">Receipt numbers from this device start with <b data-prefix>${esc(p.prefix || '?')}</b>. The server gives each device its own letter so numbers never repeat.</p></div></section>
+      <p class="muted small" style="margin:0">Receipt numbers from this device start with <b data-prefix>${esc(p.prefix || '?')}</b>. The server gives each device its own letter so numbers never repeat.</p>
+      <label class="check"><input type="checkbox" data-pref="receiveOnline" ${p.receiveOnline !== false ? 'checked' : ''}> Receive online orders on this device</label>
+      <p class="muted small" style="margin:0">Keep this on for the devices that take payment for phone orders. Turning it off on the others saves Vercel usage: they stop checking for online orders by themselves (Online orders still shows the list when you open it).</p></div></section>
 
     <section class="panel" id="sync"><h2>Sync and sign-in</h2><p>Every sale is saved on this device first, then uploaded to the shop's database whenever there is internet.</p>
       <div class="stack">

@@ -6,11 +6,15 @@ def get(db, key, default=''):
     return row['v'] if row else default
 
 
+def get_many(db, *keys):
+    """Several settings in one query: {key: value} (keys that aren't saved yet are left out)."""
+    marks = ', '.join('?' for _ in keys)
+    return {r['k']: r['v'] for r in db.all(f'SELECT setting_key AS k, setting_value AS v FROM app_settings WHERE setting_key IN ({marks})', *keys)}
+
+
 def put(db, key, value):
-    if db.one('SELECT setting_key FROM app_settings WHERE setting_key = ?', key):
-        db.run('UPDATE app_settings SET setting_value = ? WHERE setting_key = ?', str(value), key)
-    else:
-        db.run('INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?)', key, str(value))
+    """Save one setting in a single statement (added if missing, else updated)."""
+    db.upsert_setting(key, value)
 
 
 def current_seq(db):

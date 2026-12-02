@@ -58,6 +58,8 @@ def dump(db, shop_name):
     ]
     for table in EXPORT_ORDER:
         rows = db.all(f'SELECT * FROM {table}')
+        if table == 'app_settings':  # a restored backup re-checks its tables once, so this row stays out
+            rows = [r for r in rows if r['setting_key'] != 'schema_signature']
         lines.append(f'\n-- {table}: {len(rows)} rows')
         if not rows:
             continue

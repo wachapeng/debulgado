@@ -75,12 +75,12 @@ async function refreshNumber() {
 // ---------- rendering ----------
 function renderAll() { renderViews(); renderCats(); renderGrid(); renderTicket(); renderOnline(); }
 function renderOnline() {
-  const s = Online.state;
-  const waiting = Online.live().filter(o => o.id !== cart.online?.id && !Online.isLate(o)).length;
+  const s = Online.state, off = s.receiving === false; // off: this device doesn't receive online orders
+  const waiting = off ? 0 : Online.live().filter(o => o.id !== cart.online?.id && !Online.isLate(o)).length;
   root.querySelectorAll('[data-online-bar]').forEach(b => {
     b.innerHTML = OnlineView.barHtml(s, cart.online?.id);
     b.classList.toggle('has', waiting > 0);
-    b.classList.toggle('closed', !s.open);
+    b.classList.toggle('closed', off || !s.open);
   });
 }
 function renderViews() {

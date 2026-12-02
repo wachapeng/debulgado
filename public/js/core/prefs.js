@@ -14,6 +14,7 @@ const DEFAULTS = {
   token: '',                 // this device's sign-in key
   cashier: '',
   sound: true,
+  receiveOnline: true,       // checks for online orders by itself (Settings → This device); off saves Vercel usage
   favorites: [],
 };
 

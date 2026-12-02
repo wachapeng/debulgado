@@ -7,6 +7,11 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** currentId: the online order on this device's ticket (not counted as waiting). */
 export function barHtml(s, currentId) {
+  if (s.receiving === false) { // Settings → This device: not checking, so it never looks like an empty list
+    return `<span class="ob-icon">${ICON.bell}</span>
+    <span class="ob-text"><b>Online orders</b><span>Not receiving orders on this device</span></span>
+    <span class="ob-go" aria-hidden="true">›</span>`;
+  }
   const all = live().filter(o => o.id !== currentId), list = all.filter(o => !isLate(o)), n = list.length, late = all.length - n;
   const names = list.slice(0, 3).map(o => esc(o.name)).join(', ') + (n > 3 ? ` +${n - 3} more` : '');
   const lateText = late ? `${late} waiting over ${s.lateMinutes} min` : '';

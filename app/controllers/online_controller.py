@@ -7,12 +7,15 @@ from .auth_controller import device_required
 
 
 def _state(db):
+    """Everything a POS check needs, in four small queries (with the sign-in check before it):
+    the waiting orders, the settings, and spam blocks. Read only, apart from a cleanup once a minute."""
     orders = online_model.waiting(db)
     for o in orders:
         o['opened_here'] = o['opened_by'] == g.device['id']
-    return {'open': online_model.is_open(db), 'orders': orders, 'late_minutes': online_model.LATE_MINUTES, 'expire_minutes': online_model.EXPIRE_MINUTES,
-            'activity_age': online_model.activity_age(db), 'spam': online_model.spam_list(db),
-            'order_key': online_model.order_key(db), 'session_minutes': online_model.SESSION_MINUTES,
+    s = online_model.pos_settings(db)
+    return {'open': s['open'], 'orders': orders, 'late_minutes': online_model.LATE_MINUTES, 'expire_minutes': online_model.EXPIRE_MINUTES,
+            'activity_age': s['activity_age'], 'spam': online_model.spam_list(db),
+            'order_key': s['order_key'], 'session_minutes': online_model.SESSION_MINUTES,
             'spam_orders': online_model.SPAM_ORDERS, 'spam_minutes': online_model.SPAM_MINUTES}
 
 
@@ -22,7 +25,7 @@ def _refused(e):
 
 @device_required
 def state():
-    """Asked every few seconds by the POS: waiting orders, and whether phone orders are open."""
+    """Asked by the POS (every 3 to 30 seconds, see OnlineModel.js): waiting orders, and whether phone orders are open."""
     return jsonify(_state(get_db()))
 
 

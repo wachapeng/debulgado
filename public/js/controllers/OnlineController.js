@@ -62,7 +62,9 @@ export function openList({ load, currentId, onCancelled }) {
       if (el) el.outerHTML = View.timerHtml(o, Online.state);
     }
   }, 1000);
-  m.onClose = () => { off(); clearInterval(tick); };
+  // A device that doesn't receive online orders looks now, and every 30 seconds while this window is open.
+  const look = Online.receiving() ? 0 : setInterval(() => { if (document.visibilityState === 'visible') Online.refresh(); }, 30000);
+  m.onClose = () => { off(); clearInterval(tick); clearInterval(look); };
   Online.refresh();
   m.addEventListener('toggle', e => {
     if (e.target.matches?.('[data-late]')) lateOpen = e.target.open;

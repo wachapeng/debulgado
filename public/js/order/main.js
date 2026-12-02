@@ -145,16 +145,20 @@ async function sendOrder() {
 }
 
 // ---------- after sending: follow the order ----------
+// Checks every 10 seconds while the order waits, then every 15 seconds after the first 2 minutes,
+// only while the page is on screen (each check is one request to the shop's server).
+const POLL_FIRST = 10000, POLL_LATER = 15000, SLOWER_AFTER = 2 * 60000;
 function schedulePoll() {
   clearTimeout(pollTimer);
   const s = M.state.sent;
   if (!s || s.status !== 'waiting') return;
+  const waited = Date.now() - (s.sent_at || Date.now());
   pollTimer = setTimeout(async () => {
     if (document.visibilityState === 'visible') {
       try { await M.refreshSent(); } catch { /* try again next time */ }
       renderDone();
     } else schedulePoll();
-  }, 7000);
+  }, waited < SLOWER_AFTER ? POLL_FIRST : POLL_LATER);
 }
 
 // ---------- taps ----------

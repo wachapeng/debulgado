@@ -18,7 +18,7 @@ app/                      the server, in Model-View-Controller form
   models/                 read and write the database (orders, menu, shop, devices, stock, accounting, online orders, backup)
   controllers/            handle each request (sign-in, sync, backup download, pages)
   routes.py               which web address goes to which controller
-  database.py             connects to MySQL
+  database.py             connects to MySQL (and keeps a few connections open between requests)
 public/                   the views: the app that runs in the browser
   index.html              the POS
   order.html              the customer's order page (opened from the order QR)
@@ -152,7 +152,7 @@ What happens by itself:
 - **Open POS screens** switch to the new version on their own:
   - right away if nothing is on the ticket;
   - otherwise a bar says "A new version is ready", and it switches after the current sale.
-  - They look for a new version every 30 minutes, and when the POS comes back on screen.
+  - They look for a new version every 30 minutes while the POS is on screen, and when it comes back on screen.
 
 If a version ever removes a file, the update notes will say which one to delete.
 
@@ -263,6 +263,9 @@ Good to know:
    - The numbers are in `app/models/online_model.py` (`SPAM_ORDERS`, `SPAM_MINUTES`, `BLOCK_HOURS`, `SESSION_MINUTES`).
 8. **A new QR code:** if a photo of the QR code gets shared outside the shop, open **Order QR code → New QR code** (manager PIN). The printed copies stop working; print the new one.
 9. **Closing time:** untick **Taking phone orders** in the Online orders window. Customers then see that phone orders are closed.
+10. **Which devices receive online orders:** Settings → This device → **Receive online orders on this device** (on by default).
+    - Keep it on for the device(s) at the counter that take payment for phone orders.
+    - Turn it off on the others (a second laptop, a manager's phone). They stop checking for online orders by themselves, and their bar says **"Not receiving orders on this device"**. Opening **Online orders** there still shows the list (and refreshes it every 30 seconds while the window is open).
 
 Good to know:
 - Prices always come from the shop's menu on the server; a phone can't change them.
@@ -273,12 +276,39 @@ Good to know:
   - one internet connection can scan at most 60 times and send at most 30 orders in 10 minutes (shop Wi-Fi puts many customers behind one connection, so these are generous);
   - each phone gets a random id in a cookie the page itself can't read. Someone who clears their browser data counts as a new phone, but still needs the QR code.
 - Online orders need the internet. Everything else on the POS still works offline.
-- **How fast orders show up:** about 1–2 seconds.
-  - While a customer is choosing on their phone, the POS checks every 2 seconds (their page tells the server someone is ordering).
-  - At other times it checks every 15 seconds, and once a minute when phone orders are closed.
-  - It only checks while the POS is on screen.
-  - Each check is one request to Vercel (the free plan includes 1,000,000 a month). Close phone orders when the shop is closed.
+- **How fast orders show up:** within about 3 seconds while the customer has been choosing on their phone, and within 30 seconds at most.
+  - While a customer is choosing on their phone (and for 90 seconds after their last tap), the POS checks every 3 seconds. Their page tells the server someone is ordering.
+  - At other times it checks every 30 seconds, and every 5 minutes when phone orders are closed.
+  - It only checks while the POS is on screen, and only on devices set to receive online orders.
+  - A customer who scans and sends an order within a few seconds can wait up to 30 seconds for it to show. Anyone who browses the menu first shows up within about 3 seconds.
+  - Each check is one request to Vercel. See **Staying inside Vercel's free plan** below.
 - The customer page is **https://debulgado.vercel.app/order?k=…** (the full address, with the key, is under the QR code in the Order QR code window).
+
+## Staying inside Vercel's free plan
+
+Vercel's free (Hobby) plan includes, per month, **1,000,000 function requests**, **4 hours of server CPU time** ("Fluid Active CPU") and 1,000,000 CDN requests.
+Only three things in the app talk to Vercel's server; every screen except the online-order parts works from the device's own saved data.
+
+| What | How often |
+| --- | --- |
+| Checking for online orders (POS) | every 3 s while a customer is choosing, else every 30 s, every 5 min when phone orders are closed. Only on screen, only on devices that receive online orders. |
+| Sync (POS) | right after each sale or change, when the POS comes back on screen or online, and every 2 minutes while on screen. Never on the timer while hidden. |
+| Customer's phone | the scan, a "someone is choosing" note at most every 20 s, the order itself, then its status every 10 s (every 15 s after 2 minutes) until it is paid. |
+| New version check (POS) | every 30 minutes while on screen. Vercel's CDN answers most of these without starting the server. |
+
+Rough numbers (10 hours open, 30 phone orders a day):
+- a device that receives online orders: about **3,500 requests a day** (about 105,000 a month);
+- a device that doesn't: about 400 a day (its syncs);
+- customers' phones: about 30 requests per phone order (about 30,000 a month).
+- So two receiving devices plus the customers come to about **250,000 requests a month**, a quarter of the limit.
+
+Each request is also cheap on the server: it reuses an open database connection (instead of a new secure connection every time), and a POS check or an idle sync makes only 2–4 small database reads.
+
+Good habits:
+- **Close phone orders when the shop closes** (Online orders → untick **Taking phone orders**). Don't leave POS screens on overnight.
+- Keep **Receive online orders** on only for the devices that need to see phone orders.
+- After a week of real use, check Vercel → project → **Usage** (Function Invocations and Fluid Active CPU), and TiDB Cloud's usage page (every check also reads the database).
+- Vercel's Hobby plan is meant for personal, non-commercial projects. A shop that depends on the POS is safer on the **Pro** plan.
 
 ## The database
 
@@ -292,6 +322,7 @@ Good to know:
   `SELECT * FROM daily_sales;` or `SELECT * FROM daily_accounts ORDER BY day DESC;` against the `debulgado` database.
 - Money is stored in pesos with 2 decimals. Order times are the shop's local time.
 - **Updating from an older version:** a database made by an older version gets the new parts (the online order, QR session, spam, inventory and accounting tables, the `daily_accounts` view, and new columns such as `online_orders.customer_id`) added automatically the next time the app starts. Nothing is deleted.
+  - The database then remembers which version its tables are at (`schema_signature` in `app_settings`), so each new server instance checks that one row instead of every table and column. A downloaded backup leaves this row out, so a restored database is checked once in full.
 - The order QR key is kept in `app_settings` (`order_key`). QR scans (`online_sessions`) and spam blocks (`online_blocks`) are short-lived and left out of the downloaded backup.
 - The shop password is stored only as a secure hash, never as plain text.
 

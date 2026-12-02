@@ -55,7 +55,7 @@ export function endSession() {
   write('order:session', state.session);
 }
 
-/** Tell the shop someone is choosing right now, so the POS checks for orders every 2 seconds.
+/** Tell the shop someone is choosing right now, so the POS checks for orders every 3 seconds.
  *  Sent at most every 20 seconds. Never slows the page down. */
 let lastHello = 0;
 export function hello(soon = false) {
@@ -135,7 +135,7 @@ export async function send() {
     id: state.cart.attempt, session: state.session?.id, name: state.name.trim(), note: state.note.trim() || undefined, service: state.cart.service,
     items: ls.map(l => ({ product_id: l.product_id, qty: l.qty, addon_ids: l.addon_ids })),
   } });
-  state.sent = order;
+  state.sent = { ...order, sent_at: Date.now() }; // sent_at (this phone's clock): the status checks slow down after 2 minutes
   state.note = '';
   state.cart = { lines: [], service: state.cart.service, attempt: '' };
   save();

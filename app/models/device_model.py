@@ -34,11 +34,19 @@ def create(db, name):
 def find_by_token(db, token):
     if not token:
         return None
-    return db.one('SELECT id, name, prefix FROM devices WHERE token_hash = ? AND signed_out_at IS NULL', _hash(token))
+    return db.one('SELECT id, name, prefix, last_seen FROM devices WHERE token_hash = ? AND signed_out_at IS NULL', _hash(token))
 
 
 def touch(db, device_id, name=None):
     db.run('UPDATE devices SET last_seen = ?, name = COALESCE(?, name) WHERE id = ?', now_local(), text(name, 60), device_id)
+
+
+def touch_if_stale(db, device, name=None, minutes=15):
+    """touch(), but only when the device has a new name or last_seen is over `minutes` old,
+    so a sync with nothing to do doesn't write to the database."""
+    name = text(name, 60)
+    if (name and name != device['name']) or str(device.get('last_seen') or '') < now_local(minutes):
+        touch(db, device['id'], name)
 
 
 def sign_out(db, device_id):

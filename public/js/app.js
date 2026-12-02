@@ -63,11 +63,11 @@ function registerServiceWorker() {
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
   let hadController = !!navigator.serviceWorker.controller; // false on the very first visit
   navigator.serviceWorker.register('sw.js').then(reg => {
-    // Look for a new version (after you push an update to GitHub) every 30 minutes,
-    // and when the POS comes back on screen (at most every 5 minutes).
+    // Look for a new version (after you push an update to GitHub) every 30 minutes while the POS is
+    // on screen, and when it comes back on screen (at most every 5 minutes).
     let last = Date.now();
     const check = (gap = 5 * 60000) => { if (Date.now() - last >= gap) { last = Date.now(); reg.update().catch(() => {}); } };
-    setInterval(() => check(0), 30 * 60000);
+    setInterval(() => { if (document.visibilityState === 'visible') check(0); }, 30 * 60000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
   }).catch(err => console.warn('Offline support unavailable:', err));
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) updateReady(); hadController = true; });

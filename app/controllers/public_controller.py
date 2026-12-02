@@ -72,14 +72,16 @@ def start_session():
 
 def hello():
     """The customer's page says "someone is choosing right now" (at most every 20 seconds per phone).
-    Only counts for a phone that scanned the QR code in the last 30 minutes."""
+    Only counts for a phone that scanned the QR code in the last 30 minutes.
+    One query (session + open), then one small write at most every 5 seconds."""
     if _slow_down(limit=300, kind='hello'):
         return jsonify(ok=False), 429
     body = request.get_json(silent=True) or {}
     db = get_db()
-    if not online_model.live_session(db, body.get('session')):
+    live, open_now = online_model.hello_session(db, body.get('session'))
+    if not live:
         return jsonify(ok=False, need_scan=True)
-    if online_model.is_open(db):
+    if open_now:
         online_model.touch_activity(db)
     return jsonify(ok=True)
 

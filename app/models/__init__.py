@@ -61,13 +61,13 @@ def valid_iso(value):
     return value if ISO_RE.match(value) else None
 
 
-def now_local():
-    """Current shop time, e.g. 2026-10-09 08:55:00."""
+def now_local(minutes_ago=0):
+    """Current shop time, e.g. 2026-10-09 08:55:00 (or that many minutes earlier)."""
     try:
         zone = ZoneInfo(config.TIMEZONE)
     except Exception:
         zone = None
-    return datetime.datetime.now(zone).strftime('%Y-%m-%d %H:%M:%S')
+    return (datetime.datetime.now(zone) - datetime.timedelta(minutes=minutes_ago)).strftime('%Y-%m-%d %H:%M:%S')
 
 
 def now_iso():

@@ -19,6 +19,7 @@ import hashlib
 import json
 import re
 import secrets
+import time
 import uuid
 
 from . import now_iso, text, to_centavos, to_pesos
@@ -70,10 +71,25 @@ def _age_seconds(iso):
     return max(0, round((datetime.datetime.now(datetime.timezone.utc) - then).total_seconds()))
 
 
-def expire_old(db):
-    """Orders left waiting 20 minutes are removed from the list. One the cashier has open on a ticket stays."""
+_expired_check = 0.0   # when this server instance last marked old orders expired
+
+
+def expire_old(db, force=False):
+    """Orders left waiting 20 minutes are marked expired. One the cashier has open on a ticket stays.
+    It is a write, so it runs at most once a minute per server instance (not on every POS check);
+    in between, the lists and the customer's status already treat those orders as expired."""
+    global _expired_check
+    now = time.monotonic()
+    if not force and now - _expired_check < 60:
+        return
+    _expired_check = now
     db.run("UPDATE online_orders SET status = 'expired', updated_at = ? WHERE status = 'waiting' AND opened_by IS NULL AND created_at < ?",
            now_iso(), _iso_hours_ago(EXPIRE_MINUTES / 60))
+
+
+def _overdue(row):
+    """Waiting over EXPIRE_MINUTES and not open on any ticket: expired, even before the cleanup marks it."""
+    return row['status'] == 'waiting' and not row.get('opened_by') and _age_seconds(row['created_at']) >= EXPIRE_MINUTES * 60
 
 
 # ---------- the QR code key and the 30-minute sessions ----------
@@ -211,15 +227,43 @@ def set_open(db, value):
     settings_model.put(db, 'online_open', '1' if value else '0')
 
 
+_activity_saved = 0.0  # when this server instance last saved customer activity
+
+
 def touch_activity(db):
     """A customer is choosing on their phone right now. The POS then checks for new orders every
-    2 seconds, so the order shows up almost at once (and stays light on requests the rest of the time)."""
+    3 seconds for a while, so the order shows up almost at once (and stays light on requests the rest
+    of the time). One small write, at most every 5 seconds per server instance."""
+    global _activity_saved
+    now = time.monotonic()
+    if now - _activity_saved < 5:
+        return
+    _activity_saved = now
     settings_model.put(db, 'customer_activity', now_iso())
 
 
-def activity_age(db):
-    """Seconds since a customer last did something on the order page (None: not today)."""
-    last = settings_model.get(db, 'customer_activity')
+def pos_settings(db):
+    """What every POS check needs besides the orders, in one query: phone orders open?,
+    seconds since a customer's last tap, and the order QR key (made the first time)."""
+    s = settings_model.get_many(db, 'online_open', 'customer_activity', 'order_key')
+    return {'open': s.get('online_open', '1') != '0', 'activity_age': activity_age(db, s.get('customer_activity', '')),
+            'order_key': s.get('order_key') or new_order_key(db)}
+
+
+def hello_session(db, session_id):
+    """For the customer's "someone is choosing" ping, in one query: (session still live, phone orders open)."""
+    row = db.one("SELECT s.expires_at, (SELECT setting_value FROM app_settings WHERE setting_key = 'online_open') AS online_open "
+                 'FROM online_sessions s WHERE s.id = ?', text(session_id, 40) or '')
+    if not row or row['expires_at'] <= now_iso():
+        return False, False
+    return True, row['online_open'] != '0'
+
+
+def activity_age(db, last=None):
+    """Seconds since a customer last did something on the order page (None: not today).
+    last: the saved time, when the caller already read it."""
+    if last is None:
+        last = settings_model.get(db, 'customer_activity')
     try:
         then = datetime.datetime.strptime(last, '%Y-%m-%dT%H:%M:%S.%fZ').replace(tzinfo=datetime.timezone.utc)
     except (TypeError, ValueError):
@@ -369,10 +413,12 @@ def customer_view(row, with_secret=False, receipt_no=None):
 
 
 def status_for_customer(db, order_id, secret):
-    expire_old(db)
     row = db.one('SELECT * FROM online_orders WHERE id = ?', text(order_id, 64))
     if not row or not secrets.compare_digest(str(secret or ''), row['secret']):
         return None
+    if _overdue(row):
+        row = {**row, 'status': 'expired'}  # the phone sees it at once; the cleanup marks it in the database
+        expire_old(db)
     sale = db.one('SELECT order_no FROM orders WHERE id = ?', row['order_id']) if row['order_id'] else None
     return customer_view(row, receipt_no=sale['order_no'] if sale else None)
 
@@ -387,8 +433,11 @@ def _pos_view(row):
 
 
 def waiting(db):
+    """Orders waiting for the cashier. Ones nobody opened within 20 minutes are left out here, so the
+    list is right even between the once-a-minute cleanups."""
     expire_old(db)
-    rows = db.all("SELECT * FROM online_orders WHERE status = 'waiting' ORDER BY created_at")
+    rows = db.all("SELECT * FROM online_orders WHERE status = 'waiting' AND (opened_by IS NOT NULL OR created_at >= ?) ORDER BY created_at",
+                  _iso_hours_ago(EXPIRE_MINUTES / 60))
     return [_pos_view(r) for r in rows]
 
 
@@ -400,7 +449,7 @@ def _locked(db, order_id):
         raise Refused(f"{row['customer_name']}'s order is already paid.", 409, gone=True)
     if row['status'] == 'cancelled':
         raise Refused(f"{row['customer_name']}'s order was cancelled.", 409, gone=True)
-    if row['status'] == 'expired':
+    if row['status'] == 'expired' or _overdue(row):
         raise Refused(f"{row['customer_name']}'s order waited over {EXPIRE_MINUTES} minutes and was removed.", 409, gone=True)
     if row['status'] == 'spam':
         raise Refused(f"{row['customer_name']}'s order was removed as spam (too many orders from one phone).", 409, gone=True)

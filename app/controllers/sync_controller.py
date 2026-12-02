@@ -13,6 +13,14 @@ PAGE = 1000  # orders per download; the device keeps asking until it has them al
 PHOTO_BUDGET = 2_500_000  # characters of product photos per download (Vercel allows 4.5 MB per response)
 
 
+def _nothing_new():
+    """An empty download, in the same shape as a full one."""
+    pull = {'orders': [], 'shop': None, 'stock_items': [], 'expenses': [], 'cash_counts': []}
+    for table in menu_model.MENU_TABLES:
+        pull[table] = []
+    return pull
+
+
 @device_required
 def sync():
     body = request.get_json(silent=True) or {}
@@ -24,6 +32,13 @@ def sync():
     result = {'orders': {'new': 0, 'updated': 0, 'skipped': 0}, 'menu': 0, 'shop': False, 'stock_items': 0, 'stock_moves': 0,
               'expenses': 0, 'cash_counts': 0}
     db = get_db()
+
+    # Nothing to upload and nothing changed since this device's last sync (most timed syncs):
+    # answer after one small query, without the locked transaction and the ten downloads below.
+    if not any(push.values()) and since == settings_model.current_seq(db):
+        device_model.touch_if_stale(db, g.device, body.get('device'))
+        return jsonify(cursor=since, more=False, pull=_nothing_new(), result=result,
+                       device={'name': g.device['name'], 'prefix': g.device['prefix']}, server_time=now_iso())
 
     with db.transaction():
         counter = settings_model.ChangeCounter(db)

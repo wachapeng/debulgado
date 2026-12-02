@@ -9,10 +9,13 @@ The tables come from database/debulgado_pos.sql. They are created automatically
 the first time the app runs against an empty database.
 """
 import datetime
+import hashlib
 import os
 import re
 import sqlite3
 import ssl
+import threading
+import time
 from contextlib import contextmanager
 from urllib.parse import unquote, urlsplit
 
@@ -95,18 +98,24 @@ def _tls_mode(s):
     return mode
 
 
+_ssl_contexts = {}
+
+
 def _ssl_context(mode):
+    """The TLS settings for MySQL. Made once per server instance: loading the certificate list is slow."""
     if mode == 'off':
         return None
-    try:
-        import certifi
-        ctx = ssl.create_default_context(cafile=certifi.where())
-    except ImportError:
-        ctx = ssl.create_default_context()
-    if mode == 'require':  # encrypted, but the certificate isn't checked (e.g. Aiven's own certificates)
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-    return ctx
+    if mode not in _ssl_contexts:
+        try:
+            import certifi
+            ctx = ssl.create_default_context(cafile=certifi.where())
+        except ImportError:
+            ctx = ssl.create_default_context()
+        if mode == 'require':  # encrypted, but the certificate isn't checked (e.g. Aiven's own certificates)
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+        _ssl_contexts[mode] = ctx
+    return _ssl_contexts[mode]
 
 
 def _safe_name(name):
@@ -176,6 +185,15 @@ def _plain(value):
     return value
 
 
+# MySQL error numbers that mean the connection itself is gone (server closed it, network dropped).
+LOST_CONNECTION = {0, 2006, 2013, 2014, 2045, 2055}
+
+
+def _connection_lost(error):
+    args = getattr(error, 'args', None) or (None,)
+    return type(error).__name__ in ('OperationalError', 'InterfaceError') and args[0] in LOST_CONNECTION
+
+
 class Db:
     def __init__(self, conn):
         self.conn = conn
@@ -183,18 +201,32 @@ class Db:
         self.for_update = ' FOR UPDATE' if self.mysql else ''
         self._depth = 0
         self._savepoints = 0
+        self._used = False
 
     def _sql(self, sql):
         return sql.replace('%', '%%').replace('?', '%s') if self.mysql else sql
 
+    def _run_mysql(self, sql, params):
+        cur = self.conn.cursor()
+        if params:
+            cur.execute(self._sql(sql), tuple(params))
+        else:
+            cur.execute(sql)  # no parameters: run exactly as written
+        return cur
+
     def execute(self, sql, params=()):
         if self.mysql:
-            cur = self.conn.cursor()
-            if params:
-                cur.execute(self._sql(sql), tuple(params))
-            else:
-                cur.execute(sql)  # no parameters: run exactly as written
-            return cur
+            first, self._used = not self._used, True
+            try:
+                return self._run_mysql(sql, params)
+            except Exception as e:
+                # A kept connection the database had already closed fails on its first query.
+                # Open a new one and ask again (only a first SELECT, so nothing can run twice).
+                if not (first and _connection_lost(e) and sql.lstrip()[:6].upper() == 'SELECT'):
+                    raise
+                _close_quietly(self.conn)
+                self.conn = _connect()
+                return self._run_mysql(sql, params)
         return self.conn.execute(sql, tuple(params))
 
     def one(self, sql, *params):
@@ -264,6 +296,15 @@ class Db:
             return row['n'] > 0
         return any(r['name'] == name for r in self.all(f'PRAGMA index_list({table})'))
 
+    def upsert_setting(self, key, value):
+        """Save one app_settings row in a single statement (added if missing, else updated)."""
+        if self.mysql:
+            self.run('INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?) '
+                     'ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)', key, str(value))
+        else:
+            self.run('INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?) '
+                     'ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value', key, str(value))
+
     def column_exists(self, table, column):
         if self.mysql:
             row = self.one('SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', table, column)
@@ -277,17 +318,65 @@ class Db:
             pass
 
 
+# ---------------------------------------------------------------------
+#  Keeping connections between requests
+# ---------------------------------------------------------------------
+# Opening a MySQL connection (a secure TLS handshake, then signing in) costs much more server time
+# than the few small queries a POS check makes. Each server instance keeps a few connections open
+# and reuses them, so most requests skip that work. (SQLite on your own PC opens its file each time.)
+POOL_SIZE = 4      # open connections kept per server instance
+PING_AFTER = 30    # seconds: a connection unused for longer is checked first (the server may have closed it)
+_idle = []         # [(connection, when it was last used)]
+_idle_lock = threading.Lock()
+
+
+def _close_quietly(conn):
+    try:
+        conn.close()
+    except Exception:
+        pass
+
+
+def _checkout():
+    """A connection for one request: a kept one when there is one, else a new one."""
+    if not MYSQL:
+        return _connect()
+    while True:
+        with _idle_lock:
+            conn, used = _idle.pop() if _idle else (None, 0.0)
+        if conn is None:
+            return _connect()
+        if time.monotonic() - used < PING_AFTER:
+            return conn
+        try:
+            conn.ping()  # still there? (PyMySQL reconnects by itself if the server dropped it)
+            return conn
+        except Exception:
+            _close_quietly(conn)  # gone: try the next kept one, or open a new one
+
+
+def _checkin(conn, reusable=True):
+    """The request is done with the connection: keep it for the next one, or close it."""
+    if MYSQL and reusable:
+        with _idle_lock:
+            if len(_idle) < POOL_SIZE:
+                _idle.append((conn, time.monotonic()))
+                return
+    _close_quietly(conn)
+
+
 def get_db():
     """The database connection for the current web request (opened on first use)."""
     if 'db' not in g:
-        g.db = Db(_connect())
+        g.db = Db(_checkout())
     return g.db
 
 
-def close_db(_error=None):
+def close_db(error=None):
     db = g.pop('db', None)
     if db is not None:
-        db.close()
+        # Kept for the next request, unless the request failed (then a fresh connection is safer).
+        _checkin(db.conn, reusable=error is None and db._depth == 0)
 
 
 # ---------------------------------------------------------------------
@@ -336,6 +425,10 @@ UPGRADES = [
 NEW_TABLES = ['online_orders', 'online_sessions', 'online_blocks', 'stock_items', 'recipe_lines', 'stock_moves', 'expenses', 'cash_counts']
 NEW_INDEXES = [('online_orders', 'idx_online_orders_customer', 'customer_id, created_at')]
 NEW_VIEWS = ['daily_accounts']
+# Changes by itself whenever the lists above change. The database remembers the last one it was
+# upgraded to (app_settings 'schema_signature'), so a new server instance checks that one row
+# instead of asking about every table, column, index and view.
+SCHEMA_SIGNATURE = hashlib.sha1(repr((NEW_TABLES, UPGRADES, NEW_INDEXES, NEW_VIEWS)).encode()).hexdigest()[:12]
 
 
 def _create_from_sql_file(db, table):
@@ -402,12 +495,15 @@ def _upgrade(db):
 
 
 def ensure_schema():
-    """Create the tables and starting menu if the database is empty. Never touches existing data.
-    Runs once per server start, on the first request."""
+    """Create the tables and starting menu if the database is empty, and add what newer versions need.
+    Never touches existing data. Runs once per server instance, on its first request (_schema_ready);
+    after a successful upgrade the database remembers SCHEMA_SIGNATURE, so later instances read one row."""
     global _schema_ready
     if _schema_ready:
         return
-    db = Db(_connect())
+    conn = _checkout()
+    db = Db(conn)
+    done = False
     try:
         if not db.table_exists('app_settings'):
             present = [t for t in TABLES if db.table_exists(t)]
@@ -425,7 +521,10 @@ def ensure_schema():
                         s = _for_sqlite(s)
                         if s:
                             db.execute(s)
-        _upgrade(db)
-        _schema_ready = True
+        row = db.one("SELECT setting_value AS v FROM app_settings WHERE setting_key = 'schema_signature'")
+        if not row or row['v'] != SCHEMA_SIGNATURE:
+            _upgrade(db)
+            db.upsert_setting('schema_signature', SCHEMA_SIGNATURE)
+        _schema_ready = done = True
     finally:
-        db.close()
+        _checkin(conn, reusable=done)

@@ -1,20 +1,25 @@
 // Model: online orders (sent by customers from their phones), as the POS sees them.
 // Needs the internet; everything else on the POS keeps working offline.
 //
-// How often the POS checks (only while it is on screen). Every check is one request to Vercel,
-// so it checks often only when it matters:
-//   every 2 seconds while a customer is choosing on their phone (their page tells the server),
-//   every 15 seconds otherwise, once a minute when phone orders are closed,
-//   and quickly again (3, 6, then every 10 s) after a failed check, so it reconnects by itself.
+// How often the POS checks. Every check is one request to Vercel (free plan: 1,000,000 a month and
+// 4 hours of server time), so it checks often only when it matters, and only:
+//   - on devices set to "Receive online orders" (Settings → This device; on by default), and
+//   - while the POS is on screen.
+// Then it checks every 3 seconds while a customer is choosing on their phone (their page tells the
+// server) and for 90 seconds after their last tap, every 30 seconds otherwise, every 5 minutes when
+// phone orders are closed, and quickly again (3, 6, then every 10 s) after a failed check, so it
+// reconnects by itself. A device that doesn't receive still looks once when Online orders is opened.
 import { api } from '../core/api.js';
-import { emit } from '../core/bus.js';
+import { emit, on } from '../core/bus.js';
 import { prefs } from '../core/prefs.js';
 
-const FAST = 2000, NORMAL = 15000, CLOSED = 60000, RETRY = [3000, 6000, 10000];
-const ACTIVE_FOR = 150; // seconds after a customer's last tap that the POS keeps checking fast
+const FAST = 3000, NORMAL = 30000, CLOSED = 300000, RETRY = [3000, 6000, 10000];
+const ACTIVE_FOR = 90; // seconds after a customer's last tap that the POS keeps checking fast
 
 export const state = { ready: false, open: true, orders: [], error: '', activityAge: null, lateMinutes: 7, expireMinutes: 20,
-  spam: [], orderKey: '', sessionMinutes: 30, spamOrders: 10, spamMinutes: 30 };
+  spam: [], orderKey: '', sessionMinutes: 30, spamOrders: 10, spamMinutes: 30, receiving: true };
+/** This device checks for online orders by itself (Settings → This device → Receive online orders). */
+export const receiving = () => prefs.receiveOnline !== false;
 let fetchedAt = Date.now();
 /** Seconds an order has been waiting, counting on from the server's number. */
 export const ageOf = o => (o.age || 0) + (Date.now() - fetchedAt) / 1000;
@@ -39,10 +44,12 @@ export async function refresh() {
     const data = await api('online', { timeout: 8000, signal: current.signal });
     for (const id of [...paidHere]) if (!data.orders.some(o => o.id === id)) paidHere.delete(id);
     const orders = data.orders.filter(o => !paidHere.has(o.id));
-    const added = first ? [] : orders.filter(o => !seen.has(o.id)); // the first look only fills the list, without a chime
+    // The first look only fills the list, without a chime. A device that doesn't receive orders never chimes.
+    const quiet = first || !receiving();
+    const added = quiet ? [] : orders.filter(o => !seen.has(o.id));
     orders.forEach(o => seen.add(o.id));
     const spam = data.spam || [], spamKey = g => g.id + '|' + g.blocked_at;
-    const spamAdded = first ? [] : spam.filter(g => !spamSeen.has(spamKey(g)));
+    const spamAdded = quiet ? [] : spam.filter(g => !spamSeen.has(spamKey(g)));
     spam.forEach(g => spamSeen.add(spamKey(g)));
     first = false; failures = 0;
     fetchedAt = Date.now();
@@ -59,10 +66,12 @@ export async function refresh() {
 
 function schedule(ms = nextCheckIn()) {
   clearTimeout(timer);
+  if (!receiving()) return; // this device doesn't check by itself
   timer = setTimeout(async () => { if (document.visibilityState === 'visible') await refresh(); schedule(); }, ms);
 }
 /** Check now. networkChanged: the internet is back, so a check still waiting may be stuck: drop it. */
 function checkNow(networkChanged = false) {
+  if (!receiving()) return;
   failures = 0;
   if (busy && networkChanged) current?.abort();
   setTimeout(async () => { await refresh(); schedule(); }, 200);
@@ -71,10 +80,19 @@ function checkNow(networkChanged = false) {
 export function start() {
   if (started) return;
   started = true;
-  refresh().then(() => schedule());
+  state.receiving = receiving();
+  if (state.receiving) refresh().then(() => schedule());
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkNow(); });
   window.addEventListener('online', () => checkNow(true));
   window.addEventListener('focus', () => { if (failures) checkNow(); });
+  // Settings → "Receive online orders on this device" switched: start or stop checking right away.
+  on('prefs', name => {
+    if (name !== 'receiveOnline' || state.receiving === receiving()) return;
+    state.receiving = receiving();
+    if (state.receiving) { first = true; checkNow(); } // orders already waiting fill the list without a chime
+    else { clearTimeout(timer); current?.abort(); failures = 0; state.error = ''; }
+    emit('online', { added: [] });
+  });
 }
 
 const find = id => state.orders.find(o => o.id === id);

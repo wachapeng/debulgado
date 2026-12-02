@@ -1,6 +1,8 @@
 // Sync: uploads what changed on this device and downloads what changed on other devices.
-// Runs on start, every minute, right after each sale, and whenever the internet comes back
-// (checked every few seconds while offline, so no reload is ever needed).
+// Runs on start, right after each sale or change, when the POS comes back on screen, whenever the
+// internet comes back (checked every few seconds while offline, so no reload is ever needed), and
+// every 2 minutes while the POS is on screen. Never on the timer while it is hidden: each sync is
+// one request to Vercel, and the screen coming back syncs at once anyway.
 import { getMeta, setMeta } from '../core/db.js';
 import { on, emit } from '../core/bus.js';
 import { nowIso } from '../core/format.js';
@@ -34,9 +36,13 @@ export const state = { phase: 'idle', lastSync: null, error: '', pending: 0 };
 let timer = null, running = false, again = false;
 let failures = 0, current = null, retryNow = false;
 // After a failed try, try again soon (2, 4, 8, then every 10 seconds) instead of waiting for the
-// once-a-minute sync. The browser doesn't always say when the internet comes back (for example
+// 2-minute sync. The browser doesn't always say when the internet comes back (for example
 // when the Wi-Fi stays connected but the internet behind it drops), so the app keeps checking.
+// Those tries never reach Vercel while the internet is down. When the server itself answered with
+// an error, the tries are spaced out more (5, 15, 30 seconds, then every minute).
 const RETRY = [2000, 4000, 8000, 10000];
+const SERVER_RETRY = [5000, 15000, 30000, 60000];
+const EVERY = 120000; // the timed sync, only while the POS is on screen
 
 async function refreshPending() { state.pending = await Orders.pendingCount(); }
 function set(phase, extra = {}) { Object.assign(state, { phase }, extra); emit('sync', state); }
@@ -86,7 +92,8 @@ export async function run() {
     if (e.status === 401) { setPref('token', ''); set('signedout', { error: e.message }); }
     else {
       set(e.status === 0 ? 'offline' : 'error', { error: e.message });
-      const wait = retryNow ? 300 : RETRY[Math.min(failures++, RETRY.length - 1)];
+      const steps = e.status === 0 ? RETRY : SERVER_RETRY;
+      const wait = retryNow ? 300 : steps[Math.min(failures++, steps.length - 1)];
       retryNow = false; again = false;
       soon(wait);
     }
@@ -118,6 +125,6 @@ export function start() {
   window.addEventListener('focus', () => { if (!['ok', 'syncing', 'signedout'].includes(state.phase)) reconnect(); });
   window.addEventListener('offline', () => set('offline', { error: 'This device is offline.' }));
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reconnect(); });
-  setInterval(() => { if (!running && prefs.token) run(); }, 60000);
+  setInterval(() => { if (!running && prefs.token && document.visibilityState === 'visible') run(); }, EVERY);
   run();
 }
