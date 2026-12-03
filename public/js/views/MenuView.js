@@ -6,7 +6,7 @@ import { PALETTE } from '../core/colors.js';
 const TABS = [['products', 'Products'], ['addons', 'Add-ons'], ['categories', 'Categories']];
 
 export const layout = tab => `
-  <div class="page-head"><div><h1>Menu</h1><p>Prices and items on the POS. Changes reach the other devices on the next sync.</p></div>
+  <div class="page-head band"><div><h1>Menu</h1><p>Prices and items on the POS. Changes and deletes reach the other devices on their next sync, usually within half a minute.</p></div>
     <button class="btn primary" data-add></button></div>
   <div class="tabs" data-tabs>${TABS.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div>
   <div data-body></div>`;
@@ -14,7 +14,10 @@ export const addLabel = tab => ({ products: 'Add product', addons: 'Add add-on',
 
 const status = active => (active ? '<span class="badge good">On sale</span>' : '<span class="badge">Hidden</span>');
 const PENCIL = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/></svg>';
-const editBtn = (id, name) => `<button class="btn sm" data-edit="${esc(id)}" aria-label="Edit ${esc(name)}">${PENCIL}<span>Edit</span></button>`;
+const TRASH = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>';
+/** Edit and Delete for one row (Delete asks first). */
+const editBtn = (id, name) => `<span class="row-acts"><button class="btn sm" data-edit="${esc(id)}" aria-label="Edit ${esc(name)}">${PENCIL}<span>Edit</span></button>`
+  + `<button class="btn sm danger del-btn" data-delete="${esc(id)}" aria-label="Delete ${esc(name)}" title="Delete">${TRASH}</button></span>`;
 
 /** Small picture of a product: its photo, or the drawn icon. */
 export const thumb = (p, category) => `<span class="thumb">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : productIcon(category)}</span>`;
@@ -72,7 +75,7 @@ export const productForm = (p, categories) => `<div class="stack">
       <div class="row">
         <button type="button" class="btn sm" data-photo-pick>${p.image ? 'Change photo' : 'Upload photo'}</button>
         <button type="button" class="btn sm" data-photo-adjust ${p.image ? '' : 'hidden'}>Adjust</button>
-        <button type="button" class="btn sm danger" data-photo-remove ${p.image ? '' : 'hidden'}>Remove</button>
+        <button type="button" class="btn sm danger" data-photo-remove ${p.image ? '' : 'hidden'}>Remove photo</button>
         <input type="file" accept="image/*" data-photo-file hidden>
       </div>
     </div>

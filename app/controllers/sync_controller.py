@@ -71,6 +71,8 @@ def sync():
                 current_app.logger.exception('Order %s could not be saved', order.get('id') if isinstance(order, dict) else '?')
                 result['orders']['skipped'] += 1
         counter.save()
+        if result['menu'] or result['shop']:  # tells the other POS devices, on their next order check, to sync now
+            settings_model.put(db, 'menu_seq', str(counter.value))
         device_model.touch(db, g.device['id'], body.get('device'))
 
     # Read the counter first, then rows up to it, so nothing saved meanwhile is skipped.

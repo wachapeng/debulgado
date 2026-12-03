@@ -6,10 +6,13 @@ import { cashierOptionsHtml, cashierListHtml } from './components/cashiers.js';
 const seg = (name, value, options) => `<div class="seg" role="group" data-seg="${name}">${options.map(([v, l]) => `<button data-v="${v}" class="${value === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
 
 export function layout(p, shop) {
-  return `<div class="page-head"><div><h1>Settings</h1><p>Look and feel, this device, syncing, and shop details.</p></div></div>
+  return `<div class="page-head band"><div><h1>Settings</h1><p>Look and feel, this device, syncing, and shop details.</p></div></div>
   <div class="settings">
+    <div class="settings-col"><div class="settings-label">This device</div>
     <section class="panel"><h2>Appearance</h2><p>Only affects this device.</p><div class="stack">
       <div class="row"><span style="min-width:150px">Theme</span>${seg('theme', p.theme, [['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']])}</div>
+      <div class="row"><span style="min-width:150px">Style</span>${seg('look', p.look === 'plain' ? 'plain' : 'retro', [['retro', 'Retro'], ['plain', 'Plain']])}
+        <span class="muted small">Plain: thin lines and soft shadows, no bold outlines.</span></div>
       <div class="row"><span style="min-width:150px">Product cards</span>${seg('cardSize', p.cardSize, [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']])}</div>
       <div class="row"><span style="min-width:150px">Products on the POS</span>${seg('posView', p.posView, [['grid', 'Photo grid'], ['list', 'Menu list']])}</div>
       <label class="check"><input type="checkbox" data-pref="sound" ${p.sound ? 'checked' : ''}> Play a sound when a payment goes through</label></div></section>
@@ -21,13 +24,6 @@ export function layout(p, shop) {
       <label class="check"><input type="checkbox" data-pref="receiveOnline" ${p.receiveOnline !== false ? 'checked' : ''}> Receive online orders on this device</label>
       <p class="muted small" style="margin:0">Keep this on for the devices that take payment for phone orders. Turning it off on the others saves Vercel usage: they stop checking for online orders by themselves (Online orders still shows the list when you open it).</p></div></section>
 
-    <section class="panel" id="cashiers"><h2>Cashiers</h2><p>The names to pick from under “Cashier on duty” on the POS. Shared by all devices.</p>
-      <div class="stack">
-        <div data-cashier-list>${cashierListHtml(shop.cashiers || [])}</div>
-        <div class="row"><input data-new-cashier maxlength="40" placeholder="Add a name, e.g. Maria" aria-label="New cashier name" style="flex:1 1 220px;width:auto">
-          <button class="btn" data-add-cashier>Add</button></div>
-        <p class="muted small" style="margin:0">Each sale saves the cashier on duty, so receipts, History and Statistics show who rang it up. With a manager PIN set, changing this list asks for it.</p></div></section>
-
     <section class="panel" id="sync"><h2>Sync and sign-in</h2><p>Every sale is saved on this device first, then uploaded to the shop's database whenever there is internet.</p>
       <div class="stack">
         <div class="status-line" data-sync-status></div>
@@ -38,6 +34,9 @@ export function layout(p, shop) {
           : '<p class="muted small" style="margin:0">The download is the whole shop database as a MySQL file. Import it in phpMyAdmin or XAMPP, or keep it as a backup.</p>'}
       </div></section>
 
+    <section class="panel"><h2>Install as an app</h2><div data-install></div></section>
+    </div>
+    <div class="settings-col"><div class="settings-label">The whole shop <span>· shared by all devices</span></div>
     <section class="panel"><h2>Shop</h2><p>Shared by all devices.</p><div class="stack" data-shop>
       ${field('Shop name', `<input name="shop_name" value="${esc(shop.shop_name)}" maxlength="120">`)}
       ${field('Address (printed on receipts)', `<input name="shop_address" value="${esc(shop.shop_address)}" maxlength="200">`)}
@@ -47,11 +46,17 @@ export function layout(p, shop) {
       <p class="muted small" style="margin:0">With a PIN set, voiding an order, changing the menu and changing these shop details ask for it.</p>
       <div class="row"><span class="spacer"></span><button class="btn primary" data-save-shop>Save shop details</button></div></div></section>
 
+    <section class="panel" id="cashiers"><h2>Cashiers</h2><p>The names to pick from under “Cashier on duty” on the POS. Shared by all devices.</p>
+      <div class="stack">
+        <div data-cashier-list>${cashierListHtml(shop.cashiers || [])}</div>
+        <div class="row"><input data-new-cashier maxlength="40" placeholder="Add a name, e.g. Maria" aria-label="New cashier name" style="flex:1 1 220px;width:auto">
+          <button class="btn" data-add-cashier>Add</button></div>
+        <p class="muted small" style="margin:0">Each sale saves the cashier on duty, so receipts, History and Statistics show who rang it up. With a manager PIN set, changing this list asks for it.</p></div></section>
+
     <section class="panel"><h2>Online orders</h2><p>Customers scan the order QR code in the shop, choose on their phone, give their name and tap Send order. It shows up under the order ticket on the POS, where you take payment. Their phone shows the order's status.</p>
       <p class="muted small">Each scan lets a phone order for 30 minutes, then it has to scan again. A phone can have up to 5 orders waiting at a time; once some are paid or cancelled, it can send more. A phone that sends 10 orders within 30 minutes is blocked as spam for a day and its unpaid orders are removed (you can put them back in Online orders). Print the QR code from here; if a photo of it gets shared outside the shop, make a new one.</p>
       <div class="row"><button class="btn" data-online-qr>Show and print the order QR code</button></div></section>
-
-    <section class="panel"><h2>Install as an app</h2><div data-install></div></section>
+    </div>
   </div>`;
 }
 

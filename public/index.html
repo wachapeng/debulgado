@@ -17,8 +17,9 @@
   <link rel="stylesheet" href="css/app.css">
   <script>
     // Apply the saved theme before anything draws, so dark mode never flashes white.
-    try { var t = JSON.parse(localStorage.getItem('pos:prefs') || '{}').theme || 'auto';
-      document.documentElement.dataset.theme = t === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t; } catch (e) {}
+    try { var p = JSON.parse(localStorage.getItem('pos:prefs') || '{}'), t = p.theme || 'auto';
+      document.documentElement.dataset.theme = t === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t;
+      document.documentElement.dataset.look = p.look === 'plain' ? 'plain' : 'retro'; } catch (e) {}
   </script>
 </head>
 <body>

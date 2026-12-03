@@ -36,7 +36,7 @@ export function mount(el) {
       const name = segBtn.closest('[data-seg]').dataset.seg;
       setPref(name, segBtn.dataset.v);
       segBtn.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === segBtn));
-      if (name === 'theme') applyTheme();
+      if (name === 'theme' || name === 'look') applyTheme();
     }
     if (e.target.closest('[data-sync-now]')) {
       if (Sync.state.phase === 'signedout') return Auth.signInAgain();
@@ -138,6 +138,6 @@ async function saveShop() {
   const rate = Number(f.senior_pwd_rate);
   if (!(rate >= 0 && rate <= 100)) return toast('The discount must be between 0 and 100%.', 'bad');
   if (f.manager_pin && !/^\d{4,8}$/.test(f.manager_pin)) return toast('The manager PIN must be 4 to 8 digits.', 'bad');
-  await Shop.save({ shop_name: f.shop_name.trim() || "Debulgado's Coffee Shop", shop_address: f.shop_address.trim(), receipt_footer: f.receipt_footer.trim(), senior_pwd_rate: rate, manager_pin: f.manager_pin });
-  toast('Shop details saved', 'good');
+  const changed = await Shop.save({ shop_name: f.shop_name.trim() || "Debulgado's Coffee Shop", shop_address: f.shop_address.trim(), receipt_footer: f.receipt_footer.trim(), senior_pwd_rate: rate, manager_pin: f.manager_pin });
+  toast(changed ? 'Shop details saved' : 'Nothing changed', 'good');
 }

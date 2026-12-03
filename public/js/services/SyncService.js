@@ -34,6 +34,7 @@ export const state = { phase: 'idle', lastSync: null, error: '', pending: 0 };
 // phase: idle | syncing | ok | offline | error | signedout
 
 let timer = null, running = false, again = false;
+let cursor = null; // the change number this device has synced up to (null until known)
 let failures = 0, current = null, retryNow = false;
 // After a failed try, try again soon (2, 4, 8, then every 10 seconds) instead of waiting for the
 // 2-minute sync. The browser doesn't always say when the internet comes back (for example
@@ -81,7 +82,7 @@ export async function run() {
       await Shop.merge(data.pull.shop);
       await Orders.merge(data.pull.orders);
       if (!prefs.prefix && data.device?.prefix) setPref('prefix', data.device.prefix);
-      since = data.cursor; await setMeta('cursor', since);
+      since = data.cursor; await setMeta('cursor', since); cursor = since;
       if (!data.more && orders.length < BATCH && !menu.more && !Stock.pendingMoves().length) break;
     }
     await refreshPending();
@@ -106,7 +107,7 @@ export async function run() {
 /** After signing in: download everything, and upload everything this device has
  *  (the server ignores what it already has, so nothing is ever lost or doubled). */
 export async function startFresh() {
-  await setMeta('cursor', 0);
+  await setMeta('cursor', 0); cursor = 0;
   await Orders.markAllForUpload(); await Menu.markAllForUpload(); await Shop.markAllForUpload(); await Stock.markAllForUpload();
   await Accounts.markAllForUpload();
 }
@@ -121,6 +122,11 @@ function reconnect(networkChanged = false) {
 
 export function start() {
   on('local-change', () => { refreshPending().then(() => emit('sync', state)); soon(); });
+  // The POS's online-order check (every 3–30 s) also says when the menu or shop details last changed.
+  // If that is after this device's last sync, sync now, so a delete or edit made on another device
+  // shows here within seconds instead of at the next 2-minute sync.
+  getMeta('cursor', 0).then(c => { if (cursor === null) cursor = c; });
+  on('server-changes', seq => { if (cursor !== null && seq > cursor && !running) soon(300); });
   window.addEventListener('online', () => reconnect(true));
   window.addEventListener('focus', () => { if (!['ok', 'syncing', 'signedout'].includes(state.phase)) reconnect(); });
   window.addEventListener('offline', () => set('offline', { error: 'This device is offline.' }));

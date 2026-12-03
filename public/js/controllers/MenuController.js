@@ -3,14 +3,14 @@ import * as View from '../views/MenuView.js';
 import * as Menu from '../models/MenuModel.js';
 import { on } from '../core/bus.js';
 import { screenState } from '../core/prefs.js';
-import { modal, askPin, toast, fail, formValues } from '../core/ui.js';
+import { modal, askPin, toast, fail, formValues, confirmBox } from '../core/ui.js';
 import { loadImage } from '../core/photo.js';
 import { openCropper } from './PhotoCropper.js';
 import { PALETTE } from '../core/colors.js';
 import * as Stock from '../models/InventoryModel.js';
 import { recipeHtml, newRecipeRow } from '../views/InventoryView.js';
 import { scanBarcode } from '../core/barcode.js';
-import { toCentavos } from '../core/format.js';
+import { toCentavos, esc } from '../core/format.js';
 
 const st = screenState('menu', { tab: 'products' });
 let root;
@@ -27,6 +27,7 @@ export function mount(el) {
   el.querySelector('[data-add]').addEventListener('click', () => edit(null));
   el.querySelector('[data-body]').addEventListener('click', e => {
     const j = e.target.closest('[data-jump-to]'); if (j) return jumpTo(j.dataset.jumpTo);
+    const d = e.target.closest('[data-delete]'); if (d) return deleteRow(st.tab, d.dataset.delete);
     const r = e.target.closest('[data-edit]'); if (r) edit(r.dataset.edit);
   });
   // While scrolling, the chip of the category on screen lights up.
@@ -78,10 +79,40 @@ function render() {
   if (st.tab === 'categories') body.innerHTML = View.categoriesHtml(Menu.categories(), Menu.products(), Menu.colorOf);
 }
 
+// ---------- delete (with a confirmation; it reaches every device and stays deleted) ----------
+const NOUN = { products: 'product', addons: 'add-on', categories: 'category' };
+async function confirmDelete(table, row) {
+  const keep = { products: 'On sale in the POS', addons: 'On sale in the POS', categories: 'Show on the POS' }[table];
+  const inside = table === 'categories' ? Menu.products().filter(p => p.category_id === row.id) : [];
+  const title = table === 'categories' ? `Delete the category ${row.name}${inside.length ? ` and its ${inside.length} product${inside.length === 1 ? '' : 's'}` : ''}?`
+    : `Delete ${table === 'addons' ? 'the add-on ' : ''}${row.name}?`;
+  const list = inside.length ? `<p class="del-list">${inside.slice(0, 8).map(p => esc(p.name)).join(', ')}${inside.length > 8 ? `, and ${inside.length - 8} more` : ''}</p>` : '';
+  const text = `${list}<p>${table === 'categories' ? (inside.length ? 'They come' : 'It comes') : 'It comes'} off the menu on every device and on the customers' order page. Past sales keep ${inside.length ? 'their names' : 'its name'} in History and Statistics.</p>
+    <p><b>This can't be undone.</b> To take it off the menu only for now, untick “${keep}” instead.</p>`;
+  return confirmBox(title, text, `Delete ${NOUN[table]}`, 'danger solid');
+}
+async function deleteRow(table, id, { pinDone = false } = {}) {
+  const row = Menu.find(table, id); if (!row) return false;
+  if (!pinDone && !(await askPin('change the menu'))) return false;
+  if (!(await confirmDelete(table, row))) return false;
+  const products = await Menu.remove(table, id);
+  toast(`${row.name}${products.length ? ` and ${products.length} product${products.length === 1 ? '' : 's'}` : ''} deleted`, 'good');
+  return true;
+}
+
+/** The fields that differ between the row as the form opened it and as it is being saved. */
+function comparable(f, v) {
+  if (f === 'category_ids') return [...(v || [])].sort();
+  if (f === 'recipe') return [...(v || [])].map(l => [l.item_id, Number(l.qty)]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  return v ?? null;
+}
+const changedFields = (table, before, after) => Menu.FIELDS[table].filter(f => JSON.stringify(comparable(f, before[f])) !== JSON.stringify(comparable(f, after[f])));
+
 async function edit(id) {
   if (!(await askPin('change the menu'))) return;
   const table = st.tab;
   const row = id ? Menu[table]().find(r => r.id === id) : {};
+  if (!row) return;
   const cats = Menu.categories();
   const noun = { products: 'product', addons: 'add-on', categories: 'category' }[table];
   if (table === 'products' && !cats.length) return toast('Add a category first.', 'bad');
@@ -90,8 +121,9 @@ async function edit(id) {
   const body = (table === 'products' ? View.productForm(row, cats) : table === 'addons' ? View.addonForm(row, cats) : View.categoryForm(row, id ? Menu.colorOf(id) : PALETTE[Menu.categories().length % PALETTE.length].hex))
     .replace(/<\/div>$/, recipe + '</div>');
   const photo = { image: row.image || null };
+  const del = id ? [{ label: `Delete ${noun}`, cls: 'danger push-left', onClick: async () => !(await deleteRow(table, id, { pinDone: true })) }] : [];
   modal({ title: id ? `Edit ${row.name}` : `Add ${noun}`, body, onOpen: el => { if (table === 'products') bindPhoto(el, photo); if (recipe) bindRecipe(el, stockItems); },
-    actions: [{ label: 'Cancel' }, { label: `Save ${noun}`, cls: 'primary', onClick: async el => {
+    actions: [...del, { label: 'Cancel' }, { label: `Save ${noun}`, cls: 'primary', onClick: async el => {
       const f = formValues(el);
       const name = String(f.name || '').trim();
       if (!name) throw new Error('Give it a name.');
@@ -105,8 +137,15 @@ async function edit(id) {
         saved = { ...row, name, price: toCentavos(f.price), active: f.active ? 1 : 0, category_ids: [...el.querySelectorAll('[data-cat]:checked')].map(x => x.dataset.cat) };
       } else saved = { ...row, name, sort: Number(f.sort) || (row.sort ?? 99), active: f.active ? 1 : 0, color: el.querySelector('[name=color]:checked')?.value || null };
       if (recipe) saved.recipe = readRecipe(el);
-      delete saved.dirty;
-      await Menu.save(table, saved);
+      delete saved.dirty; delete saved.fields;
+      if (!id) { await Menu.save(table, saved); return void toast(`${name} added`, 'good'); }
+      // Only what was changed in this window is saved, on top of the row as it is now: if another
+      // device changed something else meanwhile (and it synced here), that change stays.
+      const changed = changedFields(table, row, saved);
+      if (!changed.length) return void toast('Nothing changed', 'good');
+      const latest = Menu.find(table, id);
+      if (!latest) throw new Error(`${row.name} was deleted on another device.`);
+      await Menu.save(table, { ...latest, ...Object.fromEntries(changed.map(f => [f, saved[f]])) }, changed);
       toast(`${name} saved`, 'good');
     } }] });
 }

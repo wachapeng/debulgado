@@ -4,7 +4,7 @@ import { ICON } from '../core/ui.js';
 import { rangeHtml } from './components/rangePicker.js';
 
 export const layout = st => `
-  <div class="page-head"><div><h1>History</h1><p>Every sale on every device, newest first.</p></div>
+  <div class="page-head band"><div><h1>History</h1><p>Every sale on every device, newest first.</p></div>
     ${isNative() ? '' : '<button class="btn" data-export>Download CSV</button>'}</div>
   <div class="filters">
     <div data-range>${rangeHtml(st)}</div>

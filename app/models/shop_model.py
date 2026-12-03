@@ -28,13 +28,17 @@ def _cashiers_from_db(value):
 
 
 def save(db, counter, raw):
+    """Save the shop details sent by a device. With "fields" (an edit made on the device), only the
+    fields it changed are written, so a device showing old details never puts back what another
+    device changed. Without it (a device signing in again), the whole row, only if it is newer."""
     if not isinstance(raw, dict) or not isinstance(raw.get('data'), dict):
         return False
     updated_at = valid_iso(raw.get('updated_at'))
     if not updated_at:
         return False
     existing = db.one('SELECT updated_at, cashiers FROM shop_settings WHERE id = 1')
-    if existing and existing['updated_at'] >= updated_at:
+    fields = raw.get('fields') if isinstance(raw.get('fields'), list) else None
+    if existing and fields is None and existing['updated_at'] >= updated_at:
         return False
     data = raw['data']
     try:
@@ -44,15 +48,20 @@ def save(db, counter, raw):
     pin = text(data.get('manager_pin'), 8, '')
     # A device still on an older version sends no list: keep the one already saved.
     cashiers = clean_cashiers(data['cashiers']) if 'cashiers' in data else _cashiers_from_db((existing or {}).get('cashiers'))
-    values = [text(data.get('shop_name'), 120, "Debulgado's Coffee Shop"), text(data.get('shop_address'), 200, ''),
-              text(data.get('receipt_footer'), 200, ''), f'{rate:.2f}', pin if pin.isdigit() else '',
-              json.dumps(cashiers, ensure_ascii=False), updated_at, counter.next()]
+    values = {'shop_name': text(data.get('shop_name'), 120, "Debulgado's Coffee Shop"), 'shop_address': text(data.get('shop_address'), 200, ''),
+              'receipt_footer': text(data.get('receipt_footer'), 200, ''), 'senior_pwd_rate': f'{rate:.2f}',
+              'manager_pin': pin if pin.isdigit() else '', 'cashiers': json.dumps(cashiers, ensure_ascii=False)}
+    if existing and fields is not None:
+        values = {k: v for k, v in values.items() if k in fields}
+        if not values:
+            return False
+        updated_at = max(existing['updated_at'], updated_at)
     if existing:
-        db.run('UPDATE shop_settings SET shop_name = ?, shop_address = ?, receipt_footer = ?, senior_pwd_rate = ?, manager_pin = ?, '
-               'cashiers = ?, updated_at = ?, seq = ? WHERE id = 1', *values)
+        sets = ', '.join(f'{k} = ?' for k in values)
+        db.run(f'UPDATE shop_settings SET {sets}, updated_at = ?, seq = ? WHERE id = 1', *values.values(), updated_at, counter.next())
     else:
         db.run('INSERT INTO shop_settings (shop_name, shop_address, receipt_footer, senior_pwd_rate, manager_pin, cashiers, updated_at, seq, id) '
-               'VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)', *values)
+               'VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)', *values.values(), updated_at, counter.next())
     return True
 
 

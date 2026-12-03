@@ -1,12 +1,13 @@
 // View: the printed receipt (same look as the prototype: dashed lines, "Order #… ready!", thank-you footer).
 import { esc, peso, fmtDateTime } from '../../core/format.js';
 import * as Shop from '../../models/ShopModel.js';
-import { modal, askPin, toast, fail, field } from '../../core/ui.js';
+import { modal, askPin, toast, fail, field, imagesReady } from '../../core/ui.js';
 import * as Orders from '../../models/OrderModel.js';
 
 export function receiptHtml(o) {
   const s = Shop.get();
   return `<div class="receipt ${o.status === 'void' ? 'is-void' : ''}">
+    <img class="r-logo" src="icons/logo-mark.png" alt="" width="64" height="66">
     <div class="shop">${esc((s.shop_name || '').toUpperCase())}</div>
     ${s.shop_address ? `<div class="addr">${esc(s.shop_address)}</div>` : ''}
     <div class="ready">${o.customer_name ? esc(o.customer_name) + ', order' : 'Order'} ${esc(o.number)} ${o.status === 'void' ? 'voided' : 'ready!'}</div>
@@ -29,8 +30,10 @@ export function receiptHtml(o) {
   </div>`;
 }
 
-export function printReceipt(o) {
-  document.getElementById('print-area').innerHTML = receiptHtml(o);
+export async function printReceipt(o) {
+  const area = document.getElementById('print-area');
+  area.innerHTML = receiptHtml(o);
+  await imagesReady(area); // the logo, so it is on the paper
   if (window.AndroidApp?.print) window.AndroidApp.print(); // Android app: opens the phone's print screen
   else window.print();
 }

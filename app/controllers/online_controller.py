@@ -16,7 +16,8 @@ def _state(db):
     return {'open': s['open'], 'orders': orders, 'late_minutes': online_model.LATE_MINUTES, 'expire_minutes': online_model.EXPIRE_MINUTES,
             'activity_age': s['activity_age'], 'spam': online_model.spam_list(db),
             'order_key': s['order_key'], 'session_minutes': online_model.SESSION_MINUTES,
-            'spam_orders': online_model.SPAM_ORDERS, 'spam_minutes': online_model.SPAM_MINUTES}
+            'spam_orders': online_model.SPAM_ORDERS, 'spam_minutes': online_model.SPAM_MINUTES,
+            'menu_seq': s['menu_seq']}  # the last menu or shop change: a POS that synced before it syncs now
 
 
 def _refused(e):

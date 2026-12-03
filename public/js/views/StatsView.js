@@ -8,9 +8,9 @@ const hourLabel = h => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
 const short = c => { const v = c / 100; return v >= 1000 ? '₱' + (v / 1000).toFixed(v >= 10000 ? 0 : 1) + 'k' : '₱' + Math.round(v); };
 
 export const layout = st => `
-  <div class="page-head"><div><h1>Statistics</h1><p>How the shop is doing for the dates you pick.</p></div>
-    <div class="row"><div data-range>${rangeHtml(st)}</div>
-    <label class="check small"><input type="checkbox" data-compare ${st.compare ? 'checked' : ''}> Compare with previous period</label></div></div>
+  <div class="page-head band"><div><h1>Statistics</h1><p>How the shop is doing for the dates you pick.</p></div></div>
+  <div class="acc-range stats-range"><div data-range>${rangeHtml(st)}</div>
+    <label class="check small"><input type="checkbox" data-compare ${st.compare ? 'checked' : ''}> Compare with previous period</label></div>
   <div data-body></div>`;
 
 function delta(cur, prev, { invert = false } = {}) {

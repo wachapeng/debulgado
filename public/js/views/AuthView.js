@@ -2,8 +2,8 @@
 import { esc } from '../core/format.js';
 import { field } from '../core/ui.js';
 
-const brand = `<div class="auth-brand"><img src="icons/icon.svg" alt="" width="52" height="52">
-  <div><div class="auth-shop">Debulgado's</div><div class="auth-sub">Coffee shop POS</div></div></div>`;
+const brand = `<div class="auth-brand"><span class="logo-full" role="img" aria-label="Debulgado's Coffee Shop"></span>
+  <div class="auth-sub">Point of sale</div></div>`;
 
 export const setupHtml = deviceName => `<div class="auth"><form class="auth-card" data-form="setup" autocomplete="off">
   ${brand}

@@ -101,6 +101,6 @@ export function qrCodesHtml({ orderSvg, orderUrl, minutes = 30 }) {
 }
 
 export const qrPrintHtml = ({ orderSvg, shop, minutes = 30 }) => `<div class="qr-print">
-  <section><div class="qp-shop">${esc(shop)}</div><h1>Scan to order</h1><div class="qp-qr">${orderSvg}</div>
+  <section><img class="qp-logo" src="icons/logo.png" alt="${esc(shop)}"><h1>Scan to order</h1><div class="qp-qr">${orderSvg}</div>
     <p>Choose on your phone, tap Send order, then pay at the counter. Each scan lets you order for ${minutes} minutes.</p></section>
 </div>`;

@@ -57,6 +57,7 @@ export async function refresh() {
       lateMinutes: data.late_minutes || 7, expireMinutes: data.expire_minutes || 20, spam, orderKey: data.order_key || state.orderKey,
       sessionMinutes: data.session_minutes || 30, spamOrders: data.spam_orders || 10, spamMinutes: data.spam_minutes || 30 });
     emit('online', { added, spamAdded });
+    if (data.menu_seq) emit('server-changes', data.menu_seq); // the menu or shop changed on another device: SyncService syncs
   } catch (e) {
     failures++;
     state.error = e.status === 0 ? 'Offline: online orders show up when the internet is back.' : e.message;

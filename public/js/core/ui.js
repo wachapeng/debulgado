@@ -67,6 +67,10 @@ export const confirmBox = (title, text, okLabel = 'Confirm', okCls = 'primary') 
     actions: [{ label: 'Cancel', onClick: () => { resolve(false); } }, { label: okLabel, cls: okCls, onClick: () => { resolve(true); } }] });
   m.onClose = () => resolve(false);
 });
+/** Waits (up to 1.5 s) for the pictures inside el to load, e.g. the logo before printing. */
+export const imagesReady = el => Promise.race([
+  Promise.all([...el.querySelectorAll('img')].map(i => (i.complete ? null : i.decode().catch(() => {})))),
+  new Promise(r => setTimeout(r, 1500))]);
 export const field = (label, input) => `<label class="f"><span>${esc(label)}</span>${input}</label>`;
 export function formValues(el) {
   const o = {};
@@ -144,6 +148,7 @@ const dark = matchMedia('(prefers-color-scheme: dark)');
 export function applyTheme() {
   const mode = prefs.theme === 'auto' ? (dark.matches ? 'dark' : 'light') : prefs.theme;
   document.documentElement.dataset.theme = mode;
+  document.documentElement.dataset.look = prefs.look === 'plain' ? 'plain' : 'retro';
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', mode === 'dark' ? '#120c08' : '#3a2616');
   colorAndroidBars();
 }

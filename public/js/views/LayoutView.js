@@ -7,7 +7,7 @@ export function shellHtml(screens, shop) {
   return `
   <header class="topbar"><img class="brand-mark" src="icons/icon.svg" alt=""><b data-shop-name>${esc(shop.shop_name)}</b><button class="sync" data-sync data-phase="idle"><i class="dot"></i><span></span></button></header>
   <aside class="side">
-    <div class="brand"><img class="brand-mark" src="icons/icon.svg" alt=""><div><div class="brand-name" data-shop-name>${esc(shop.shop_name.replace(/ coffee shop/i, ''))}</div><div class="brand-sub">Coffee shop · POS</div></div></div>
+    <div class="brand"><span class="logo-full" role="img" aria-label="Debulgado's Coffee Shop"></span><div class="brand-sub">Point of sale</div></div>
     <nav class="nav" aria-label="Main">${links('')}</nav>
     <div class="side-foot"><button class="sync" data-sync data-phase="idle"><i class="dot"></i><span></span></button><div data-who></div></div>
   </aside>

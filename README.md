@@ -118,15 +118,30 @@ Open **Deployments**, click **⋯** on the newest one, then **Redeploy**.
   - The payment window has the discount, **Cash** or **Online payment**, the amount tendered (or the optional reference number), and the change.
   - **Online payment** covers GCash, Maya, bank transfer and the like. Receipts, History, Statistics and Accounting all say "Online payment".
   - **Confirm payment** records the sale.
-- **The look:** bold outlines and solid offset shadows ("neubrutalism" from the ui-ux-pro-max design guide), in the shop's own colors.
-  - Buttons, cards and chips sit on a solid shadow and press down into it when tapped.
-  - Headings use Playfair Display SC (small capitals, like a printed menu). Everything else uses Karla. Both are in `public/fonts`, so they work offline.
+- **The logo** is on the sign-in screen, at the top of the side bar, on receipts, on the printed order QR poster, and as the app icon (`public/icons`).
+  - `icons/logo.png` is the full logo and `icons/logo-mark.png` the cup on its own, both on a see-through background. In dark mode the logo is drawn in cream.
+  - To change it later, replace those two files and the icons (`icon-192.png`, `icon-512.png`, `maskable-512.png`, `apple-touch-icon.png`, `icon.svg`).
+- **Every screen opens with the same heading band** as Accounting: a dark, padded block with the screen's name (POS, History, Statistics, Accounting, Menu, Inventory, Settings).
+- **The look (Settings → Appearance → Style):** each device picks one.
+  - **Retro** (the default): bold outlines and solid offset shadows ("neubrutalism" from the ui-ux-pro-max design guide). Buttons, cards and chips press down into their shadow when tapped, and headings use Playfair Display SC (small capitals, like a printed menu).
+  - **Plain:** the same colors and layout with thin, soft lines, soft shadows, nothing that moves when pressed, and headings in Karla.
+  - Everything else uses Karla. Both fonts are in `public/fonts`, so they work offline.
   - Prices and category names are in the coffee-brown accent (gold in dark mode).
-  - Light, dark and "Match device" all work as before (Settings → Theme).
+  - Light, dark and "Match device" work with both styles (Settings → Theme).
+- **Settings** uses the whole width: **This device** on the left (Appearance, This device, Sync and sign-in, Install), **The whole shop** on the right (Shop, Cashiers, Online orders). On a narrow screen they stack.
 - **Windows never jump:** a pop-up window keeps its size when you switch inside it (Cash ↔ Online payment, Received ↔ Counted ↔ Wasted, Paid with…). Every window has a border around its edge.
 - **Selected means blue:** the chosen category, Dine-in or Take-out, the payment method, add-ons and the products already on the order are bright blue, so they stand out from the brown design.
 - **Notifications** pop up in the middle of the screen: **green** when something worked, **red** when there's a problem.
   They go away by themselves (3 seconds, or 5 for a problem) and never block a tap.
+- **Deleting from the menu:** the bin button on a product, add-on or category row (on a phone: **Edit**, then **Delete** at the bottom left of the window).
+  - It always asks first, and says what goes. Deleting a category deletes its products too ("Delete the category French Toast and its 4 products?").
+  - It comes off the menu on every device and on the customers' order page. Past sales keep the names in History and Statistics.
+  - It can't be undone. To take something off the menu only for now, untick **On sale in the POS** (or **Show on the POS** for a category) instead.
+  - **Remove photo** in a product's window only removes its photo.
+- **Changes reach every device, and no device undoes another's:**
+  - A delete stays deleted. A device that hasn't heard about it yet can't bring it back, even if someone edits the item there; the item disappears there on its next sync. Saving an item that was already deleted says "… was deleted on another device."
+  - An edit sends only what was changed. If one laptop changes the price while a phone (still showing the old menu) changes the name, both changes stay. When two devices change the same thing, the change that reaches the server last is kept. Shop details (Settings → Shop) work the same way.
+  - Other devices pick up a menu or shop change at their next online-order check, usually within half a minute (devices with **Receive online orders** off: at their next sync, within 2 minutes or when the screen comes back). A product that was deleted elsewhere also leaves an open order ticket.
 - **Menu → Products → Go to:** a row of category chips, each with its number of products, stays at the top while you scroll.
   - Tap one to jump straight to that category.
   - The chip of the category on screen lights up blue as you scroll.
@@ -333,10 +348,11 @@ Good habits:
 - **Browse the live data:** TiDB Cloud has a **SQL Editor** where you can run, for example,
   `SELECT * FROM daily_sales;` or `SELECT * FROM daily_accounts ORDER BY day DESC;` against the `debulgado` database.
 - Money is stored in pesos with 2 decimals. Order times are the shop's local time.
-- **Updating from an older version:** a database made by an older version gets the new parts (the online order, QR session, spam, inventory and accounting tables, the `daily_accounts` view, and new columns such as `online_orders.customer_id` and `shop_settings.cashiers`) added automatically the next time the app starts. Nothing is deleted.
+- **Updating from an older version:** a database made by an older version gets the new parts (the online order, QR session, spam, inventory and accounting tables, the `daily_accounts` view, and new columns such as `online_orders.customer_id`, `shop_settings.cashiers` and the `deleted` column of `categories`, `products` and `addons`) added automatically the next time the app starts. Nothing is deleted.
   - The database then remembers which version its tables are at (`schema_signature` in `app_settings`), so each new server instance checks that one row instead of every table and column. A downloaded backup leaves this row out, so a restored database is checked once in full.
 - The order QR key is kept in `app_settings` (`order_key`). QR scans (`online_sessions`) and spam blocks (`online_blocks`) are short-lived and left out of the downloaded backup.
 - The shop password is stored only as a secure hash, never as plain text.
+- A deleted product, add-on or category stays in its table with `deleted = 1` (and `active = 0`), so every device learns about it. The app and the order page never show it again.
 
 **Clearing the test data before opening** (TiDB SQL Editor: paste, press Ctrl+A, then run):
 ```sql

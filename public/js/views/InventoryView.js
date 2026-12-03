@@ -12,7 +12,7 @@ export const inPacks = (item, qty) => { const p = packOf(item); return p ? plura
 const LEVEL = { out: ['bad', 'Out'], low: ['warn', 'Low'], ok: ['good', 'OK'] };
 
 export const layout = st => `
-  <div class="page-head"><div><h1>Inventory</h1><p>Stock on hand. Each sale takes its ingredients off by itself.</p></div>
+  <div class="page-head band"><div><h1>Inventory</h1><p>Stock on hand. Each sale takes its ingredients off by itself.</p></div>
     <div class="row"><button class="btn" data-scan>${ICON.barcode} Scan</button><button class="btn primary" data-add>Add item</button></div></div>
   <div data-summary></div>
   <div class="filters">

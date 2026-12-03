@@ -9,7 +9,7 @@ export { cashierOptionsHtml } from './components/cashiers.js';
 export const layout = () => `
   <div class="pos">
     <section aria-label="Products">
-      <div class="page-head"><div><h1>POS / Billing</h1><p>Tap a product to add it to the order.</p></div>
+      <div class="page-head band"><div><h1>POS / Billing</h1><p>Tap a product to add it to the order.</p></div>
         <label class="select-wrap duty" data-duty-wrap><span>Cashier on duty</span>
           <span class="duty-box">${ICON.user}<select data-duty aria-label="Cashier on duty"></select></span></label></div>
       <button class="online-bar for-phone" data-online-bar></button>

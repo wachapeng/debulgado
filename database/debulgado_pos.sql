@@ -76,8 +76,10 @@ CREATE TABLE shop_settings (
 
 -- ---------------------------------------------------------------------
 --  Menu
---  updated_at = when the row was last edited (the newest edit wins when syncing)
+--  updated_at = when the row was last edited
 --  seq        = change number, so devices only download what changed
+--  A device sends only the fields it changed, so devices never undo each other's edits.
+--  Deleting keeps the row with deleted = 1, so every device removes it too; it never comes back.
 -- ---------------------------------------------------------------------
 
 CREATE TABLE categories (
@@ -86,6 +88,7 @@ CREATE TABLE categories (
   sort_order INT          NOT NULL DEFAULT 0,
   active     TINYINT(1)   NOT NULL DEFAULT 1,
   color      VARCHAR(16)  NULL,                -- edge color of its cards on the POS, e.g. #2a8a7a (empty: automatic)
+  deleted    TINYINT(1)   NOT NULL DEFAULT 0,  -- 1 = deleted (kept so every device removes it too)
   updated_at VARCHAR(30)  NOT NULL,
   seq        BIGINT       NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -98,6 +101,7 @@ CREATE TABLE products (
   sort_order  INT           NOT NULL DEFAULT 0,
   active      TINYINT(1)    NOT NULL DEFAULT 1,
   image       MEDIUMTEXT    NULL,          -- product photo as a small JPEG data URL (data:image/jpeg;base64,...)
+  deleted     TINYINT(1)    NOT NULL DEFAULT 0,  -- 1 = deleted (kept so every device removes it too)
   updated_at  VARCHAR(30)   NOT NULL,
   seq         BIGINT        NOT NULL,
   FOREIGN KEY (category_id) REFERENCES categories (id)
@@ -109,6 +113,7 @@ CREATE TABLE addons (
   name       VARCHAR(120)  NOT NULL,
   price      DECIMAL(10,2) NOT NULL,
   active     TINYINT(1)    NOT NULL DEFAULT 1,
+  deleted    TINYINT(1)    NOT NULL DEFAULT 0,   -- 1 = deleted (kept so every device removes it too)
   updated_at VARCHAR(30)   NOT NULL,
   seq        BIGINT        NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

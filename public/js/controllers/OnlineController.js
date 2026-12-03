@@ -5,7 +5,7 @@ import * as Online from '../models/OnlineModel.js';
 import * as Shop from '../models/ShopModel.js';
 import { on } from '../core/bus.js';
 import { prefs } from '../core/prefs.js';
-import { modal, confirmBox, toast, fail, chime, askPin } from '../core/ui.js';
+import { modal, confirmBox, toast, fail, chime, askPin, imagesReady } from '../core/ui.js';
 import { qrSvg } from '../core/qr.js';
 import { esc, peso } from '../core/format.js';
 
@@ -140,8 +140,9 @@ export async function openQrCodes() {
   ] });
 }
 
-function print(parts) {
+async function print(parts) {
   document.getElementById('print-area').innerHTML = View.qrPrintHtml({ ...parts, shop: Shop.get().shop_name });
+  await imagesReady(document.getElementById('print-area')); // the logo, so it is on the paper
   if (window.AndroidApp?.print) window.AndroidApp.print(); // Android app: the phone's print screen
   else window.print();
 }

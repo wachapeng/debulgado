@@ -7,6 +7,7 @@ const phone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 
 const DEFAULTS = {
   theme: 'auto',             // auto | light | dark
+  look: 'retro',             // retro (bold outlines, solid shadows) | plain (Settings → Appearance → Style)
   cardSize: 'm',             // s | m | l (Settings → Product cards)
   posView: 'grid',           // grid (photo cards) | list (menu board), switched on the POS
   deviceName: phone ? 'Phone' : 'Laptop',

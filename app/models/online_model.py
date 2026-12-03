@@ -246,9 +246,9 @@ def touch_activity(db):
 def pos_settings(db):
     """What every POS check needs besides the orders, in one query: phone orders open?,
     seconds since a customer's last tap, and the order QR key (made the first time)."""
-    s = settings_model.get_many(db, 'online_open', 'customer_activity', 'order_key')
+    s = settings_model.get_many(db, 'online_open', 'customer_activity', 'order_key', 'menu_seq')
     return {'open': s.get('online_open', '1') != '0', 'activity_age': activity_age(db, s.get('customer_activity', '')),
-            'order_key': s.get('order_key') or new_order_key(db)}
+            'order_key': s.get('order_key') or new_order_key(db), 'menu_seq': int(s.get('menu_seq') or 0)}
 
 
 def hello_session(db, session_id):
