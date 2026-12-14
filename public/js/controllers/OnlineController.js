@@ -11,10 +11,16 @@ import { esc, peso } from '../core/format.js';
 
 /** Starts checking for online orders and announces new ones on any screen. */
 export function start() {
-  on('online', ({ added, spamAdded } = {}) => {
+  on('online', ({ added, spamAdded, edited } = {}) => {
     if (spamAdded?.length) {
       const n = spamAdded.reduce((t, g) => t + g.count, 0);
       toast(`Spam blocked: ${n} orders from one phone were removed. See Online orders.`, 'bad');
+    }
+    if (edited?.length && !added?.length) { // a customer changed an order on their phone (before anyone opened it)
+      const o = edited[edited.length - 1];
+      toast(edited.length === 1 ? `${o.name} changed their online order · now ${peso(o.total)}` : `${edited.length} online orders were changed by their customers`, 'good');
+      if (prefs.sound) chime();
+      document.querySelectorAll('[data-online-bar]').forEach(b => { b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring'); });
     }
     if (!added?.length) return;
     const o = added[added.length - 1];

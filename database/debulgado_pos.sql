@@ -186,7 +186,8 @@ CREATE TABLE order_item_addons (
 --  Online orders
 --  Customers scan the order QR code in the shop, choose items on their phone,
 --  give their name and tap Send order. The cashier opens it on the POS and takes
---  payment; it then becomes a normal sale in the orders table.
+--  payment; it then becomes a normal sale in the orders table. Until a cashier
+--  opens it, the customer can still change it from their phone (edited_at).
 --  Each scan lets the phone order for 30 minutes (online_sessions). A phone that
 --  sends 10 orders within 30 minutes is blocked as spam (online_blocks) and all
 --  its unpaid orders are removed (status 'spam'). The POS shows them separately.
@@ -201,12 +202,14 @@ CREATE TABLE online_orders (
   items          TEXT          NOT NULL,               -- the items as JSON, priced by the server
   item_count     INT           NOT NULL,
   total          DECIMAL(10,2) NOT NULL,
-  status         VARCHAR(10)   NOT NULL DEFAULT 'waiting',  -- waiting / paid / cancelled / expired (not opened within 20 minutes) / spam
+  status         VARCHAR(10)   NOT NULL DEFAULT 'waiting',  -- waiting / paid / cancelled / expired (not opened within 20 minutes of being sent or last changed) / spam
   opened_by      INT           NULL,                   -- the device that has it open on the POS
   opened_by_name VARCHAR(60)   NULL,
   order_id       VARCHAR(64)   NULL,                   -- the sale it became (orders.id)
   customer_id    CHAR(32)      NULL,                   -- the phone that sent it (see online_sessions)
   session_id     CHAR(32)      NULL,                   -- the QR scan it was sent from
+  edited_at      VARCHAR(30)   NULL,                   -- UTC: when the customer last changed it (only possible before a cashier opens it)
+  edit_count     INT           NOT NULL DEFAULT 0,     -- how many times the customer changed it (up to 10)
   created_at     VARCHAR(30)   NOT NULL,               -- UTC, e.g. 2026-10-09T05:12:00.000Z
   updated_at     VARCHAR(30)   NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

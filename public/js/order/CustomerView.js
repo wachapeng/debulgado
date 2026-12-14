@@ -11,18 +11,22 @@ export const layout = () => `
   </header>
   <main class="c-main">
     <div data-notice></div>
-    <div class="c-bar">
-      <div class="chips" data-cats></div>
-      <div class="seg view" role="group" aria-label="Show the menu as" data-views>
-        <button data-view="grid" title="Photo grid" aria-label="Photo grid">${ICON.grid}</button><button data-view="list" title="Menu list" aria-label="Menu list">${ICON.list}</button></div>
+    <div class="c-top">
+      <div data-status></div>
+      <div class="c-bar">
+        <div class="chips" data-cats></div>
+        <div class="seg view" role="group" aria-label="Show the menu as" data-views>
+          <button data-view="grid" title="Photo grid" aria-label="Photo grid">${ICON.grid}</button><button data-view="list" title="Menu list" aria-label="Menu list">${ICON.list}</button></div>
+      </div>
     </div>
     <div class="products c-products" data-size="m" data-grid></div>
   </main>
   <button class="c-cart-bar hidden" data-cart-bar></button>
   <div class="sheet-back" data-sheet-back></div>
   <section class="c-sheet" data-sheet aria-label="Your order"></section>
-  <section class="c-done hidden" data-done aria-live="polite"></section>
-  <section class="c-gate hidden" data-gate aria-live="polite"></section>`;
+  <section class="c-gate hidden" data-gate aria-live="polite"></section>
+  <div class="pop-back" data-pop-back></div>
+  <section class="c-pop" data-pop role="dialog" aria-modal="true" aria-labelledby="c-pop-title"></section>`;
 
 /** "24 min left" (seconds in the last minute). */
 export function timerHtml(ms) {
@@ -51,13 +55,21 @@ export function gateHtml(kind, { text = '', minutes = 30, cartCount = 0, waiting
   </div>`;
 }
 
-/** waiting: this phone's orders still with the cashier (all of them, not only the newest). */
-export const noticeHtml = ({ open, error, waiting = [] }) => [
+export const noticeHtml = ({ open, error }) => [
   error ? `<div class="c-notice bad">${esc(error)} <button class="link" data-retry>Try again</button></div>` : '',
   open === false ? '<div class="c-notice">The shop is not taking phone orders right now. Please order at the counter.</div>' : '',
-  waiting.length === 1 ? `<button class="c-notice good" data-view-sent>Your order for <b>${esc(waiting[0].name)}</b> is with the cashier. <u>See its status</u></button>` : '',
-  waiting.length > 1 ? `<button class="c-notice good" data-view-sent>You have <b>${waiting.length} orders</b> with the cashier (${waiting.map(o => esc(o.name)).join(', ')}). <u>See them</u></button>` : '',
 ].join('');
+
+/** "Order status": stays at the top with the category chips and opens the pop-up with this phone's orders.
+ *  The pill says how they stand. pulse: it grows and shrinks (an order waits, or a status changed since
+ *  the customer last looked). orders: every order on this phone's list (none: no button). */
+export function statusButtonHtml(orders, pulse) {
+  if (!orders.length) return '';
+  const waiting = orders.filter(o => !FINISHED.includes(o.status)).length;
+  const pill = orders.length === 1 ? `${esc(orders[0].name)} · ${STATUS[statusKey(orders[0])][1]}`
+    : `${orders.length} orders${waiting ? ` · ${waiting} waiting` : ''}`;
+  return `<button class="c-status-btn ${pulse ? 'pulse' : ''}" data-view-sent aria-haspopup="dialog">${ICON.bell}<span class="c-status-label">Order status</span><span class="c-status-pill">${pill}</span></button>`;
+}
 
 export function categoriesHtml(categories, active) {
   return [{ id: 'all', name: 'All' }, ...categories].map((c, i) =>
@@ -97,32 +109,50 @@ export function listHtml(groups, { counts }) {
       }).join('')}</section>`).join('')}</div>`;
 }
 
-export const cartBarHtml = (n, sum) => `<span>View your order · ${n} item${n === 1 ? '' : 's'}</span><b>${peso(sum)}</b>`;
+/** editingName: whose sent order is being changed (null for a new order). */
+export const cartBarHtml = (n, sum, editingName = null) =>
+  `<span>${editingName ? `${ICON.edit}Editing ${esc(editingName)}’s order` : 'View your order'} · ${n} item${n === 1 ? '' : 's'}</span><b>${peso(sum)}</b>`;
 
-export function sheetHtml({ lines, sum, service, name, note, addonsFor, colorOf = () => 'var(--edge)', open, full = false, maxWaiting = 5 }) {
+/** "Your order": a list, one compact row per item, so a small phone shows many at once. A row: the name
+ *  (and the price each, when there are several) with − qty + on the right; under them its add-ons (only
+ *  the ones offered for its category) with the line total on the right. The total, Dine-in / Take-out, the name and the message
+ *  scroll with the list; only the button stays at the bottom.
+ *  editing: the sent order being changed ({ name }), or null for a new order. */
+export function sheetHtml({ lines, sum, service, name, note, addonsFor, colorOf = () => 'var(--edge)', open, full = false, maxWaiting = 5, editing = null }) {
   const items = lines.reduce((n, l) => n + l.qty, 0);
+  const rows = lines.map((l, i) => {
+    const options = addonsFor(l.product), label = esc(l.product.name);
+    return `<div class="c-row" style="--cat:${colorOf(l.product.category_id)}">
+      <div class="c-row-top"><div class="c-row-name">${label}${l.qty > 1 ? ` <span class="c-row-each">${peso(l.unit)} each</span>` : ''}</div>
+        <div class="qty-pill c-row-qty"><button class="qbtn minus" data-dec="${i}" aria-label="One less ${label}">−</button><b>${l.qty}</b><button class="qbtn plus" data-inc="${i}" aria-label="One more ${label}">+</button></div></div>
+      <div class="c-row-bottom"><div class="addon-toggles c-row-addons" role="group" aria-label="Add-ons for ${label}">${options.map(a => { const on = l.addons.some(x => x.id === a.id);
+        return `<button data-line="${i}" data-addon="${esc(a.id)}" class="${on ? 'on' : ''}" aria-pressed="${on}">${on ? '✓' : '+'} ${esc(a.name)} ${peso(a.price)}</button>`; }).join('')}</div>
+        <b class="c-row-total">${peso(l.unit * l.qty)}</b></div>
+    </div>`;
+  }).join('');
+  const hint = editing ? (lines.length ? 'The cashier sees your changes right away.' : 'Add at least one item. To cancel the whole order, ask at the counter.')
+    : open === false ? 'Phone orders are closed right now.' : 'Your order goes straight to the cashier. You pay at the counter.';
   return `
-    <div class="c-sheet-head"><h2>Your order</h2>${items ? `<span class="c-sheet-count">${items} item${items === 1 ? '' : 's'}</span>` : ''}<button class="x" data-close-sheet aria-label="Close">×</button></div>
-    <div class="lines c-lines">${lines.length ? lines.map((l, i) => {
-      const options = addonsFor(l.product);
-      return `<div class="c-line" style="--cat:${colorOf(l.product.category_id)}">
-        <div class="c-line-name">${esc(l.product.name)}</div>
-        <div class="c-line-price"><b class="line-price">${peso(l.unit * l.qty)}</b><span>${peso(l.unit)} each</span></div>
-        ${options.length ? `<div class="addon-toggles">${options.map(a => { const on = l.addons.some(x => x.id === a.id);
-          return `<button data-line="${i}" data-addon="${esc(a.id)}" class="${on ? 'on' : ''}" aria-pressed="${on}">${on ? '✓' : '+'} ${esc(a.name)} ${peso(a.price)}</button>`; }).join('')}</div>` : ''}
-        <div class="qty-pill c-line-qty"><button class="qbtn minus" data-dec="${i}" aria-label="One less ${esc(l.product.name)}">−</button><b>${l.qty}</b><button class="qbtn plus" data-inc="${i}" aria-label="One more ${esc(l.product.name)}">+</button></div>
-      </div>`; }).join('') : '<div class="empty">Nothing yet. Tap a drink to add it.</div>'}</div>
+    <div class="c-sheet-head"><h2>${editing ? 'Edit your order' : 'Your order'}</h2>${items ? `<span class="c-sheet-count">${items} item${items === 1 ? '' : 's'}</span>` : ''}<button class="x" data-close-sheet aria-label="Close">×</button></div>
+    ${editing ? `<p class="c-edit-note">${ICON.edit}<span>You’re changing <b>${esc(editing.name)}</b>’s order. You can change it until the cashier opens it.</span></p>` : ''}
+    <div class="c-sheet-body">
+      <div class="c-list">${rows || `<div class="empty">${editing ? 'No items left.' : 'Nothing yet.'} Tap a drink to add it.</div>`}</div>
+      <div class="c-sum"><span>Total</span><b>${peso(sum)}</b></div>
+      <div class="c-fields">
+        <div class="seg wide" role="group" aria-label="Dine-in or take-out"><button data-service="dine-in" class="${service === 'dine-in' ? 'on' : ''}">Dine-in</button><button data-service="take-out" class="${service === 'take-out' ? 'on' : ''}">Take-out</button></div>
+        <label class="f c-name"><span>Your name <span class="req">(required)</span></span>
+          <input data-name value="${esc(name)}" maxlength="40" autocomplete="given-name" placeholder="So the cashier knows it's yours" enterkeyhint="done"></label>
+        <label class="f c-note"><span>Message for the shop <span class="req">(optional)</span></span>
+          <textarea data-note maxlength="300" rows="2" placeholder="e.g. less ice, extra hot, no sugar">${esc(note || '')}</textarea></label>
+        <p class="error-text hidden" data-name-error>Enter your name, so the cashier knows whose order it is.</p>
+      </div>
+      <p class="muted small c-hint">${hint}</p>
+    </div>
     <div class="c-sheet-foot">
-      <div class="seg wide" role="group" aria-label="Dine-in or take-out"><button data-service="dine-in" class="${service === 'dine-in' ? 'on' : ''}">Dine-in</button><button data-service="take-out" class="${service === 'take-out' ? 'on' : ''}">Take-out</button></div>
-      <label class="f c-name"><span>Your name <span class="req">(required)</span></span>
-        <input data-name value="${esc(name)}" maxlength="40" autocomplete="given-name" placeholder="So the cashier knows it's yours" enterkeyhint="done"></label>
-      <label class="f c-note"><span>Message for the shop <span class="req">(optional)</span></span>
-        <textarea data-note maxlength="300" rows="2" placeholder="e.g. less ice, extra hot, no sugar">${esc(note || '')}</textarea></label>
-      <p class="error-text hidden" data-name-error>Enter your name, so the cashier knows whose order it is.</p>
-      <div class="totals"><div class="grand"><span>Total</span><span>${peso(sum)}</span></div></div>
-      <button class="btn primary lg c-pay" data-send ${lines.length && open !== false && !full ? '' : 'disabled'}>${ICON.send}<span>Send order${lines.length ? ' · ' + peso(sum) : ''}</span></button>
-      ${full ? `<p class="c-full" role="status">You have ${maxWaiting} orders waiting, the most one phone can have. Pay for them at the counter, then you can send another.</p>`
-        : `<p class="muted small c-hint">${open === false ? 'Phone orders are closed right now.' : 'Your order goes straight to the cashier. You pay at the counter.'}</p>`}
+      ${full && !editing ? `<p class="c-full" role="status">You have ${maxWaiting} orders waiting, the most one phone can have. Pay for them at the counter, then you can send another.</p>` : ''}
+      ${editing ? `<div class="c-edit-actions"><button class="btn soft lg" data-cancel-edit>Cancel</button>
+          <button class="btn primary lg c-pay" data-save-edit ${lines.length ? '' : 'disabled'}>${ICON.check}<span>Save changes${lines.length ? ' · ' + peso(sum) : ''}</span></button></div>`
+        : `<button class="btn primary lg c-pay" data-send ${lines.length && open !== false && !full ? '' : 'disabled'}>${ICON.send}<span>Send order${lines.length ? ' · ' + peso(sum) : ''}</span></button>`}
     </div>`;
 }
 
@@ -131,7 +161,7 @@ export function sheetHtml({ lines, sum, service, name, note, addonsFor, colorOf 
 // steps, the items and the total. [look, tag on the ticket, a line for the customer where it helps]
 const STATUS = {
   waiting: ['wait', 'Waiting', ''],
-  at_counter: ['counter', 'At the cashier', 'The cashier has your order open. Pay at the counter.'],
+  at_counter: ['counter', 'At the cashier', 'The cashier has your order open. Pay at the counter. To change it now, tell the cashier.'],
   paid: ['good', 'Paid', ''],
   cancelled: ['bad', 'Cancelled', 'The shop cancelled this order. Please ask at the counter.'],
   expired: ['bad', 'Removed', 'This order waited 20 minutes, so it was removed. Order again or ask at the counter.'],
@@ -146,18 +176,21 @@ const itemLine = i => `${i.qty > 1 ? i.qty + '× ' : ''}${esc(i.name)}${i.addons
 const FINISHED = ['paid', 'cancelled', 'gone', 'expired', 'spam'];
 const statusKey = o => (o.status === 'waiting' && o.at_counter ? 'at_counter' : STATUS[o.status] ? o.status : 'waiting');
 
-/** One order as a ticket. */
+/** One order as a ticket. A waiting order nobody has opened yet has Edit order at the bottom. */
 function ticketHtml(o) {
   const key = statusKey(o), [look, tag, line] = STATUS[key], finished = FINISHED.includes(o.status);
   const pay = o.status === 'paid' ? `Paid${o.receipt_no ? ` · ${esc(o.receipt_no)}` : ''}` : finished ? 'Not paid' : 'To pay at the counter';
+  const times = [o.created_at ? `Sent ${esc(fmtTime(o.created_at))}` : '', o.edited_at ? `Edited ${esc(fmtTime(o.edited_at))}` : ''].filter(Boolean).join(' · ');
   return `<article class="c-order c-ticket ${look} ${finished ? 'finished' : ''}" data-order="${esc(o.id)}">
     <header class="c-ticket-head">
-      <div class="c-ticket-who"><div class="c-done-name">${esc(o.name)}</div>${o.created_at ? `<div class="c-ticket-time">Sent ${esc(fmtTime(o.created_at))}</div>` : ''}</div>
+      <div class="c-ticket-who"><div class="c-done-name">${esc(o.name)}</div>${times ? `<div class="c-ticket-time">${times}</div>` : ''}</div>
       <span class="c-state" data-status>${look === 'wait' ? '<i class="dot"></i>' : look === 'good' ? ICON.check : ''}${esc(tag)}</span>
     </header>
     <div class="c-ticket-body">
       ${look === 'bad' ? '' : stepsHtml(o.status === 'paid' ? 3 : key === 'at_counter' ? 2 : 1)}
       ${line ? `<p class="c-ticket-line">${esc(line)}</p>` : ''}
+      ${key === 'waiting' ? `<div class="c-ticket-edit"><button class="btn sm" data-edit-order="${esc(o.id)}">${ICON.edit}Edit order</button>
+        <span class="muted small">You can change it until the cashier opens it.</span></div>` : ''}
       <div class="c-done-items">${(o.items || []).map(i => `<div>${itemLine(i)}</div>`).join('')}
         ${o.note ? `<div class="c-done-note">“${esc(o.note)}”</div>` : ''}</div>
       <div class="c-done-total"><span>${o.service === 'take-out' ? 'Take-out' : 'Dine-in'} · ${pay}</span><b>${peso(o.total)}</b></div>
@@ -165,9 +198,9 @@ function ticketHtml(o) {
   </article>`;
 }
 
-/** The status screen: every order this phone sent, as tickets stacked newest first. While any of them
- *  waits, the top says to pay at the counter (so a paid order can't make a waiting one look paid). */
-export function doneHtml(orders) {
+/** The Order status pop-up: every order this phone sent, as tickets stacked newest first. While any of
+ *  them waits, the top says to pay at the counter (so a paid order can't make a waiting one look paid). */
+export function statusHtml(orders, { title: asked = '' } = {}) {
   const waiting = orders.filter(x => !FINISHED.includes(x.status)).length, many = orders.length > 1;
   const o = orders.find(x => !FINISHED.includes(x.status)) || orders[0], [look] = STATUS[statusKey(o)];
   const finished = FINISHED.includes(o.status), allPaid = orders.every(x => x.status === 'paid');
@@ -176,12 +209,15 @@ export function doneHtml(orders) {
   const intro = o.status === 'paid' ? (many && allPaid ? 'Your orders are being made.' : 'Your order is being made.')
     : finished ? '' : waiting > 1 ? `${waiting} orders are on the cashier's screen. Go to the counter, say the name on each order and pay.`
     : 'Your order is on the cashier\'s screen. Go to the counter, say your name and pay.';
-  return `<div class="c-done-card">
-    <div class="c-done-icon ${['good', 'bad'].includes(look) ? look : ''}">${look === 'good' ? ICON.check : look === 'bad' ? '!' : ICON.bell}</div>
-    <h1>${title}</h1>
-    ${intro ? `<p>${intro}</p>` : ''}
-    ${many ? `<h2 class="c-orders-head">Your orders <span>${waiting === orders.length ? `${waiting} waiting` : waiting ? `${orders.length} · ${waiting} waiting` : orders.length}</span></h2>` : ''}
-    <div class="c-orders">${orders.map(ticketHtml).join('')}</div>
-    <button class="btn ${waiting ? 'soft' : 'primary'} lg" data-new-order>${waiting ? 'Back to the menu' : 'Start a new order'}</button>
-  </div>`;
+  return `<div class="c-pop-head">
+      <div class="c-done-icon ${['good', 'bad'].includes(look) ? look : ''}">${look === 'good' ? ICON.check : look === 'bad' ? '!' : ICON.bell}</div>
+      <h1 id="c-pop-title">${asked && !finished ? esc(asked) : title}</h1>
+      <button class="x" data-close-pop aria-label="Close">×</button>
+    </div>
+    <div class="c-pop-body"><div class="c-done-card">
+      ${intro ? `<p>${intro}</p>` : ''}
+      ${many ? `<h2 class="c-orders-head">Your orders <span>${waiting === orders.length ? `${waiting} waiting` : waiting ? `${orders.length} · ${waiting} waiting` : orders.length}</span></h2>` : ''}
+      <div class="c-orders">${orders.map(ticketHtml).join('')}</div>
+    </div></div>
+    <div class="c-pop-foot"><button class="btn ${waiting ? 'soft' : 'primary'} lg" data-new-order>${waiting ? 'Back to the menu' : 'Start a new order'}</button></div>`;
 }

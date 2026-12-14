@@ -1,6 +1,6 @@
 // View: online orders on the POS (the bar under the order ticket, the list, the QR codes).
 import { esc, peso, fmtTime } from '../core/format.js';
-import { ageOf, isLate, live } from '../models/OnlineModel.js';
+import { ageOf, idleOf, isLate, live } from '../models/OnlineModel.js';
 import { ICON } from '../core/ui.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -27,7 +27,7 @@ const itemsHtml = items => items.map(i => `<div>${i.qty > 1 ? `<b>${i.qty}×</b>
 /** "4:05" */
 export const clock = sec => { sec = Math.max(0, Math.floor(sec)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
 export function timerHtml(o, s) {
-  const age = ageOf(o), left = s.expireMinutes * 60 - age;
+  const age = ageOf(o), left = s.expireMinutes * 60 - idleOf(o); // removed 20 minutes after it was sent or last changed
   return isLate(o) && !o.opened_by ? `<span class="oc-timer late" data-timer="${esc(o.id)}">Waiting ${clock(age)} · removed in ${Math.max(1, Math.ceil(left / 60))} min</span>`
     : `<span class="oc-timer ${age >= (s.lateMinutes - 2) * 60 ? 'warn' : ''}" data-timer="${esc(o.id)}">Waiting ${clock(age)}</span>`;
 }
@@ -43,7 +43,8 @@ const card = (o, s, currentId) => {
   return `<div class="online-card ${here ? 'current' : ''} ${isLate(o) ? 'late' : ''}">
     <div class="oc-top"><span class="oc-name">${esc(o.name)}</span><b class="oc-total">${peso(o.total)}</b></div>
     <div class="muted small oc-meta">${timerHtml(o, s)} · ${o.service === 'take-out' ? 'Take-out' : 'Dine-in'} · ${plural(o.item_count, 'item')}
-      ${here ? ' · <b class="oc-flag">On the ticket</b>' : elsewhere ? ` · <b class="oc-flag warn">Open on ${esc(o.opened_by_name)}</b>` : ''}</div>
+      ${here ? ' · <b class="oc-flag">On the ticket</b>' : elsewhere ? ` · <b class="oc-flag warn">Open on ${esc(o.opened_by_name)}</b>` : ''}
+      ${o.edited_at ? ` · <b class="oc-flag edited" title="The customer changed this order on their phone">Edited ${esc(fmtTime(o.edited_at))}</b>` : ''}</div>
     <div class="oc-items">${itemsHtml(o.items)}</div>
     ${noteHtml(o.note)}
     <div class="oc-actions"><button class="btn sm danger" data-cancel-online="${esc(o.id)}">Cancel order</button>

@@ -331,6 +331,7 @@ tr.click:hover td { background: var(--surface-2); }
 .oc-flag { color: var(--primary); }
 :root[data-theme="dark"] .oc-flag { color: var(--focus); }
 .oc-flag.warn { color: var(--warn); }
+.oc-flag.edited { color: var(--sel-ink); }
 .modal.wide { width: min(720px, 100%); }
 .modal.qr { width: min(420px, 100%); }
 .qr-card.single { border: 0; padding: 0; }
@@ -672,8 +673,10 @@ body.no-scroll { overflow: hidden; }
 .c-timer.warn { background: var(--warn-bg); color: var(--warn); border-color: #120c08; }
 .c-timer[hidden] { display: none; }
 .c-main { padding: 6px 14px 0; }
-/* The bar under the header: category chips, and Photo grid / Menu list on the right. It stays on top while scrolling. */
-.c-main .c-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; background: var(--bg); margin: 0 -14px; padding: 10px 14px 12px; border-bottom: var(--bw) solid var(--edge); }
+/* The top under the header stays on screen while scrolling: the Order status button (once an order is sent),
+   then category chips with Photo grid / Menu list on the right. */
+.c-main .c-top { position: sticky; top: 0; z-index: 5; background: var(--bg); margin: 0 -14px; padding: 0 14px; border-bottom: var(--bw) solid var(--edge); }
+.c-main .c-bar { display: flex; align-items: center; gap: 10px; padding: 10px 0 12px; }
 .c-bar .chips { flex: 1 1 auto; min-width: 0; padding-right: 22px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent); } /* fades out where it scrolls under the switch */
 .c-bar .seg.view button { width: 42px; height: 36px; }
 .c-products { margin-top: 10px; }
@@ -684,8 +687,20 @@ body.no-scroll { overflow: hidden; }
 .c-notice { display: block; width: 100%; text-align: left; border: 2px solid color-mix(in srgb, currentColor 45%, transparent); font: inherit; padding: 12px 14px; border-radius: 12px; background: var(--warn-bg); color: var(--warn); margin-top: 10px; }
 .c-notice.bad { background: var(--bad-bg); color: var(--bad); }
 .c-notice.good { background: var(--good-bg); color: var(--good); cursor: pointer; }
+/* "Order status": the green bar at the top of the menu, once an order is sent. While an order waits (or a
+   status changed since the customer last looked) it grows and shrinks a little and its bell swings. */
+.c-status-btn { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 10px; padding: 11px 14px; border: var(--bw) solid var(--good); border-radius: 14px; background: var(--good-bg); color: var(--good); font: inherit; font-size: 17px; font-weight: 800; text-align: left; cursor: pointer; box-shadow: var(--sh-2); transform-origin: 50% 50%; }
+.c-status-btn > svg { width: 24px; height: 24px; flex: none; transform-origin: 50% 12%; }
+.c-status-label { flex: none; }
+.c-status-pill { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 11px; border-radius: 999px; background: var(--surface); border: 2px solid currentColor; font-size: 13.5px; }
+.c-status-btn.pulse { animation: throb 1.4s ease-in-out infinite; }
+.c-status-btn.pulse > svg { animation: bell 2.8s ease-in-out infinite; }
+@keyframes throb { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.045); } }
 .c-cart-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(14px + var(--safe-b)); width: min(736px, calc(100% - 28px)); z-index: 40; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--primary); color: var(--on-primary); border: var(--bw) solid var(--edge); border-radius: 14px; padding: 14px 18px; font-weight: 700; font-size: 15.5px; box-shadow: var(--sh-3); cursor: pointer; }
 .c-cart-bar b { font-size: 18px; font-weight: 800; }
+.c-cart-bar span { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.c-cart-bar svg { width: 19px; height: 19px; flex: none; }
+.c-cart-bar.editing { background: var(--sel); color: var(--on-sel); }
 .customer .sheet-back.open { display: block; position: fixed; inset: 0; z-index: 55; background: rgba(20, 14, 10, .5); }
 .c-sheet { position: fixed; left: 50%; bottom: 0; width: min(760px, 100%); transform: translate(-50%, 105%); transition: transform .25s ease; z-index: 60; background: var(--surface); border: 2px solid var(--modal-edge); border-bottom: 0; border-radius: 20px 20px 0 0; padding: 16px 18px calc(16px + var(--safe-b)); max-height: 92dvh; display: flex; flex-direction: column; gap: 12px; visibility: hidden; }
 .c-sheet.open { transform: translate(-50%, 0); visibility: visible; }
@@ -693,20 +708,34 @@ body.no-scroll { overflow: hidden; }
 .c-sheet-head { display: flex; justify-content: space-between; align-items: center; }
 .c-sheet-head h2 { font-size: 24px; }
 .c-sheet-count { margin: 0 12px 0 auto; color: var(--muted); font-size: 14px; font-weight: 700; }
-/* "Your order": two items per row, each a small card with its category's color along the top */
-.c-sheet .c-lines { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.c-sheet .c-lines > .empty { grid-column: 1 / -1; }
-.c-line { position: relative; display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 15px 10px 10px; background: var(--surface); border: var(--bw) solid var(--edge-soft); border-radius: 12px; }
-.c-line::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: var(--cat); border-radius: 10px 10px 0 0; } /* no overflow:hidden on the card: it would let the scrolling list squeeze the rows */
-.c-line-name { font-weight: 800; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
-.c-line-price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; margin-top: -3px; }
-.c-line-price .line-price { font-size: 17px; }
-.c-line-price span { color: var(--muted); font-size: 12.5px; }
-.c-line .addon-toggles { gap: 5px; }
-.c-line .addon-toggles button { font-size: 12px; padding: 3px 7px; }
-.c-line-qty { display: flex; justify-content: space-between; width: 100%; max-width: 210px; margin-top: auto; }
-@media (max-width: 330px) { .c-sheet .c-lines { grid-template-columns: minmax(0, 1fr); } }
-.c-sheet-foot { display: grid; gap: 10px; border-top: 2px dashed color-mix(in srgb, var(--edge) 35%, transparent); padding-top: 12px; }
+/* "Your order": a list, one compact row per item, with its category's color down the left. Top line: the
+   name (and price each when there are several), − qty + on the right. Second line: its add-ons across the
+   width, and the line total on the right.
+   The list, the total, Dine-in / Take-out, the name and the message scroll together; only the button
+   stays at the bottom, so a small phone still shows several items at once. */
+.c-sheet > .c-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -18px; padding: 0 18px 6px; display: grid; gap: 12px; align-content: start; }
+.c-list { display: grid; border-top: 1.5px dashed color-mix(in srgb, var(--edge) 28%, transparent); }
+.c-list > .empty { padding: 18px 4px; }
+.c-row { position: relative; display: grid; gap: 4px; padding: 8px 0 8px 14px; border-bottom: 1.5px dashed color-mix(in srgb, var(--edge) 28%, transparent); }
+.c-row::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 5px; border-radius: 3px; background: var(--cat); }
+.c-row-top, .c-row-bottom { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.c-row-name { flex: 1; min-width: 0; font-weight: 800; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
+.c-row-each { color: var(--muted); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.c-row-qty { flex: none; }
+.c-row-addons { flex: 1 1 auto; min-width: 0; gap: 5px; }
+.c-row-addons button { font-size: 12px; padding: 2px 7px; }
+.c-row-total { flex: none; margin-left: auto; font-size: 15.5px; font-weight: 800; color: var(--price); font-variant-numeric: tabular-nums; }
+.c-row .qty-pill b { min-width: 24px; font-size: 15px; }
+.c-row .qbtn { width: 30px; height: 30px; font-size: 18px; }
+@media (pointer: coarse) { .c-row .qbtn { width: 33px; height: 33px; } }
+.c-sum { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-top: -4px; padding: 0 2px; }
+.c-sum span { font-family: var(--serif); font-size: 20px; font-weight: 900; }
+.c-sum b { font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.c-fields { display: grid; gap: 10px; }
+.c-sheet-foot { display: grid; gap: 8px; border-top: 2px dashed color-mix(in srgb, var(--edge) 35%, transparent); padding-top: 12px; }
+.c-edit-note { display: flex; align-items: flex-start; gap: 9px; margin: -4px 0 0; padding: 9px 12px; border-radius: 12px; background: var(--sel-soft); color: var(--sel-ink); border: 2px solid color-mix(in srgb, currentColor 40%, transparent); font-size: 14px; font-weight: 600; }
+.c-edit-note svg { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+.c-edit-actions { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
 .c-name .req { color: var(--muted); font-weight: 400; }
 .c-name input { font-size: 16px; }
 input.invalid { border-color: var(--bad); box-shadow: 3px 3px 0 var(--bad); }
@@ -720,16 +749,25 @@ input.invalid { border-color: var(--bad); box-shadow: 3px 3px 0 var(--bad); }
 .c-steps li.done + li.done::before { background: var(--good); }
 .c-steps li.now span { color: var(--ink); font-weight: 800; }
 .c-steps li.now:not(:last-child) i { box-shadow: 2px 2px 0 var(--hard); }
-.c-done { position: fixed; inset: 0; z-index: 70; background: var(--bg); overflow-y: auto; display: grid; place-items: center; padding: calc(24px + var(--safe-t)) 18px calc(24px + var(--safe-b)); }
-.c-done-card { width: min(440px, 100%); display: grid; justify-items: center; gap: 10px; text-align: center; }
+/* The Order status pop-up: opens over the menu after sending, and from the Order status button. */
+.customer .pop-back { display: none; }
+.customer .pop-back.open { display: block; position: fixed; inset: 0; z-index: 85; background: rgba(20, 14, 10, .55); }
+.c-pop { position: fixed; left: 50%; top: 50%; z-index: 90; width: min(460px, calc(100% - 24px)); max-height: calc(100dvh - 28px - var(--safe-t) - var(--safe-b)); display: flex; flex-direction: column; background: var(--bg); border: 2px solid var(--modal-edge); border-radius: 20px; box-shadow: var(--sh-5); transform: translate(-50%, -47%) scale(.96); opacity: 0; visibility: hidden; transition: transform .2s ease, opacity .2s ease, visibility 0s linear .2s; }
+.c-pop.open { transform: translate(-50%, -50%); opacity: 1; visibility: visible; transition: transform .2s ease, opacity .2s ease; }
+.c-pop-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 14px 14px 12px 16px; border-bottom: 2px dashed color-mix(in srgb, var(--edge) 30%, transparent); }
+.c-pop-head h1 { flex: 1; min-width: 0; font-size: 25px; line-height: 1.15; }
+.c-pop-head .c-done-icon { width: 46px; height: 46px; flex: none; font-size: 22px; box-shadow: var(--sh-2); }
+.c-pop-head .c-done-icon svg { width: 24px; height: 24px; }
+.c-pop-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 16px; }
+.c-pop-foot { flex: none; padding: 12px 16px 14px; border-top: 2px dashed color-mix(in srgb, var(--edge) 30%, transparent); }
+.c-pop-foot .btn { width: 100%; }
+.c-done-card { width: 100%; display: grid; justify-items: center; gap: 10px; text-align: center; }
 .c-done-icon { width: 78px; height: 78px; border-radius: 50%; display: grid; place-items: center; background: var(--latte); color: var(--primary); border: var(--bw) solid var(--edge); box-shadow: var(--sh-3); font-size: 36px; font-weight: 800; }
 :root[data-theme="dark"] .c-done-icon { color: var(--focus); }
 .c-done-icon svg { width: 38px; height: 38px; }
 .c-done-icon.good { background: var(--good); color: #fff; }
 .c-done-icon.bad { background: var(--bad-bg); color: var(--bad); }
-.c-done h1 { font-size: 32px; }
-.c-done p { margin: 0; color: var(--muted); }
-.c-done .btn { width: 100%; margin-top: 10px; }
+.c-done-card > p { margin: 0; color: var(--muted); }
 /* After sending: one ticket per order, stacked newest first. The status is on the ticket itself: its top is
    tinted by status (amber waiting, blue at the cashier, green paid, red when it isn't going ahead). */
 .c-orders { display: grid; gap: 16px; width: 100%; margin-top: 4px; }
@@ -746,7 +784,10 @@ input.invalid { border-color: var(--bad); box-shadow: 3px 3px 0 var(--bad); }
 .c-state .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pulse 1s infinite alternate; }
 .c-ticket-body { display: grid; gap: 10px; padding: 12px 14px; }
 .c-ticket .c-steps { margin: 2px 0 0; }
-.c-done .c-ticket-line { margin: 0; color: var(--tone); font-size: 14px; font-weight: 700; }
+.c-pop .c-ticket-line { margin: 0; color: var(--tone); font-size: 14px; font-weight: 700; }
+.c-ticket-edit { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.c-ticket-edit .btn svg { width: 16px; height: 16px; }
+.c-ticket-edit .muted { flex: 1 1 150px; margin: 0; }
 .c-done-items { display: grid; gap: 4px; padding-top: 10px; border-top: 2px dashed color-mix(in srgb, var(--edge) 25%, transparent); }
 .c-done-total { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; border-top: 2px dashed color-mix(in srgb, var(--edge) 25%, transparent); padding-top: 8px; color: var(--muted); }
 .c-done-total b { font-size: 21px; font-weight: 800; color: var(--ink); }

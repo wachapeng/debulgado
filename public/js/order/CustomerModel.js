@@ -1,5 +1,7 @@
-// Model (on the customer's phone): the menu, the cart, the name, and the order once it is sent.
+// Model (on the customer's phone): the menu, the cart, the name, and the orders once they are sent.
 // Kept in the phone's storage, so a reload or a closed tab loses nothing.
+// A sent order can still be changed from the phone while it waits and no cashier has opened it:
+// the change is made on a copy (the "draft") and sent with Save changes.
 // Ordering needs a "session": scanning the shop's QR code opens the page with its key, and the
 // shop then allows this phone to order for 30 minutes. After that, the customer scans again.
 import { uuid } from '../core/format.js';
@@ -11,6 +13,10 @@ const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 // An order is finished once it is paid, cancelled or removed; until then it is "waiting".
 export const FINISHED = ['paid', 'cancelled', 'gone', 'expired', 'spam'];
 export const isWaiting = o => !FINISHED.includes(o.status);
+/** Where an order stands: waiting, at_counter (a cashier has it open), paid, cancelled, expired, gone or spam. */
+export const statusOf = o => (o.status === 'waiting' && o.at_counter ? 'at_counter' : o.status || 'waiting');
+/** The customer can still change it: it waits and no cashier has opened it yet. */
+export const canEdit = o => !!o && o.status === 'waiting' && !o.at_counter;
 const KEEP_FINISHED = 12 * 3600 * 1000; // a finished order drops off the phone's list after 12 hours
 
 /** The orders this phone sent, newest first. (A page from an older version kept only one: 'order:sent'.) */
@@ -26,9 +32,11 @@ export const state = {
   note: '',                                             // message for this order (not remembered)
   orders: loadOrders(),                                 // every order sent from this phone (with its status), newest first
   session: read('order:session', null),                 // { id, deadline } from the last QR scan: may order until deadline
+  draft: read('order:draft', null),                     // a sent order being changed: { order_id, lines, service, name, note }
 };
+if (state.draft && !canEdit(state.orders.find(o => o.id === state.draft.order_id))) state.draft = null;
 export function save() {
-  write('order:cart', state.cart); write('order:name', state.name); write('order:orders', state.orders);
+  write('order:cart', state.cart); write('order:name', state.name); write('order:orders', state.orders); write('order:draft', state.draft);
   try { localStorage.removeItem('order:sent'); } catch { /* private mode */ }
 }
 /** Orders still waiting for the cashier. */
@@ -96,11 +104,15 @@ export const colorOf = id => { const list = state.menu?.categories || [], i = li
 export const addonsFor = p => (state.menu?.addons || []).filter(a => a.category_ids.includes(p.category_id));
 
 // ---------- cart ----------
+// Taps on the menu and in "Your order" change the basket: the cart, or the draft while an order is being changed.
 const keyOf = (pid, ids) => pid + '|' + [...ids].sort().join(',');
+const basket = () => state.draft || state.cart;
+/** The sent order being changed (null when building a new order). */
+export const editing = () => state.draft;
 
-/** Cart lines with their menu details (items no longer on the menu drop out). */
+/** Basket lines with their menu details (items no longer on the menu drop out). */
 export function lines() {
-  return state.cart.lines.map(l => {
+  return basket().lines.map(l => {
     const p = product(l.product_id);
     if (!p) return null;
     const allowed = addonsFor(p);
@@ -110,36 +122,41 @@ export function lines() {
 }
 export const total = ls => ls.reduce((s, l) => s + l.unit * l.qty, 0);
 export const count = ls => ls.reduce((s, l) => s + l.qty, 0);
-export function counts() { const c = {}; for (const l of state.cart.lines) c[l.product_id] = (c[l.product_id] || 0) + l.qty; return c; }
+export function counts() { const c = {}; for (const l of basket().lines) c[l.product_id] = (c[l.product_id] || 0) + l.qty; return c; }
 
-function changed() { state.cart.attempt = ''; save(); }
+function changed() { if (!state.draft) state.cart.attempt = ''; save(); }
 export function add(pid) {
-  const key = keyOf(pid, []);
-  const found = state.cart.lines.find(l => l.key === key);
-  if (found) found.qty = Math.min(20, found.qty + 1); else state.cart.lines.push({ key, product_id: pid, qty: 1, addon_ids: [] });
+  const b = basket(), key = keyOf(pid, []);
+  const found = b.lines.find(l => l.key === key);
+  if (found) found.qty = Math.min(20, found.qty + 1); else b.lines.push({ key, product_id: pid, qty: 1, addon_ids: [] });
   changed();
 }
-export function inc(i) { const l = state.cart.lines[i]; if (l) l.qty = Math.min(20, l.qty + 1); changed(); }
+export function inc(i) { const l = basket().lines[i]; if (l) l.qty = Math.min(20, l.qty + 1); changed(); }
 export function dec(i) {
-  const l = state.cart.lines[i]; if (!l) return;
-  if (l.qty > 1) l.qty--; else state.cart.lines.splice(i, 1);
+  const b = basket(), l = b.lines[i]; if (!l) return;
+  if (l.qty > 1) l.qty--; else b.lines.splice(i, 1);
   changed();
 }
 /** One less of a product from its card (the most recently added line). */
 export function decProduct(pid) {
-  for (let i = state.cart.lines.length - 1; i >= 0; i--) if (state.cart.lines[i].product_id === pid) return dec(i);
+  const b = basket();
+  for (let i = b.lines.length - 1; i >= 0; i--) if (b.lines[i].product_id === pid) return dec(i);
 }
 export function toggleAddon(i, aid) {
-  const l = state.cart.lines[i]; if (!l) return;
+  const b = basket(), l = b.lines[i]; if (!l) return;
   l.addon_ids = l.addon_ids.includes(aid) ? l.addon_ids.filter(x => x !== aid) : [...l.addon_ids, aid];
   l.key = keyOf(l.product_id, l.addon_ids);
-  const dup = state.cart.lines.findIndex((x, j) => j !== i && x.key === l.key);
-  if (dup >= 0) { state.cart.lines[dup].qty = Math.min(20, state.cart.lines[dup].qty + l.qty); state.cart.lines.splice(i, 1); }
+  const dup = b.lines.findIndex((x, j) => j !== i && x.key === l.key);
+  if (dup >= 0) { b.lines[dup].qty = Math.min(20, b.lines[dup].qty + l.qty); b.lines.splice(i, 1); }
   changed();
 }
-export function setService(s) { state.cart.service = s === 'take-out' ? 'take-out' : 'dine-in'; changed(); }
-export function setNote(n) { state.note = String(n).slice(0, 300); }
-export function setName(n) { state.name = String(n).slice(0, 40); save(); }
+export function setService(s) { basket().service = s === 'take-out' ? 'take-out' : 'dine-in'; changed(); }
+export const service = () => basket().service;
+/** The name and message shown in "Your order": the draft's while an order is being changed. */
+export const nameNow = () => (state.draft ? state.draft.name : state.name);
+export const noteNow = () => (state.draft ? state.draft.note : state.note);
+export function setNote(n) { if (state.draft) { state.draft.note = String(n).slice(0, 300); save(); } else state.note = String(n).slice(0, 300); }
+export function setName(n) { if (state.draft) state.draft.name = String(n).slice(0, 40); else state.name = String(n).slice(0, 40); save(); }
 
 // ---------- sending ----------
 /** Send the order straight to the POS. */
@@ -154,12 +171,57 @@ export async function send() {
     items: ls.map(l => ({ product_id: l.product_id, qty: l.qty, addon_ids: l.addon_ids })),
   } });
   // sent_at (this phone's clock): the status checks slow down after 2 minutes. Earlier orders stay in the list.
-  state.orders = [{ ...order, sent_at: Date.now() }, ...state.orders.filter(o => o.id !== order.id)].slice(0, 12);
+  state.orders = [{ ...order, sent_at: Date.now(), seen: statusOf(order) }, ...state.orders.filter(o => o.id !== order.id)].slice(0, 12);
   state.note = '';
   state.cart = { lines: [], service: state.cart.service, attempt: '' };
   save();
   return order;
 }
+
+// ---------- changing a sent order ----------
+/** Copy a waiting order into the draft, to change it. Returns the names of items no longer on the menu (left out). */
+export function startEdit(id) {
+  const o = state.orders.find(x => x.id === id);
+  if (!canEdit(o)) return null;
+  const draft = { order_id: o.id, lines: [], service: o.service === 'take-out' ? 'take-out' : 'dine-in', name: o.name || state.name, note: o.note || '' };
+  const missing = [];
+  for (const item of o.items || []) {
+    const p = product(item.product_id);
+    if (!p) { missing.push(item.name); continue; }
+    const ids = (item.addons || []).map(a => a.id).filter(aid => addonsFor(p).some(a => a.id === aid));
+    const key = keyOf(p.id, ids), found = draft.lines.find(l => l.key === key);
+    if (found) found.qty = Math.min(20, found.qty + item.qty); else draft.lines.push({ key, product_id: p.id, qty: Math.min(20, item.qty), addon_ids: ids });
+  }
+  state.draft = draft;
+  save();
+  return { order: o, missing };
+}
+/** Stop changing it: the order stays as it was sent. */
+export function cancelEdit() { state.draft = null; save(); }
+/** Send the changes. The shop refuses if a cashier opened the order meanwhile (data.at_counter). */
+export async function saveEdit() {
+  const d = state.draft;
+  const o = d && state.orders.find(x => x.id === d.order_id);
+  if (!o) { cancelEdit(); throw new ShopError('That order is no longer on this phone.', 404, { gone: true }); }
+  const ls = lines();
+  if (!ls.length) throw new ShopError('Your order is empty. Add something, or ask at the counter to cancel it.', 400, { empty: true });
+  if (!d.name.trim()) throw new ShopError('Enter your name first.', 400, { need_name: true });
+  const fresh = await call(`orders/${encodeURIComponent(o.id)}/edit`, { method: 'POST', body: {
+    key: o.secret, session: state.session?.id, name: d.name.trim(), note: d.note.trim() || undefined, service: d.service,
+    items: ls.map(l => ({ product_id: l.product_id, qty: l.qty, addon_ids: l.addon_ids })),
+  } });
+  state.orders = state.orders.map(x => (x.id === o.id ? { ...x, ...fresh, seen: statusOf(fresh) } : x));
+  state.draft = null;
+  save();
+  return fresh;
+}
+
+// ---------- seen by the customer ----------
+// The Order status button pulses while an order waits, or when a status changed since the customer last looked.
+/** The customer is looking at their orders now. */
+export function markSeen() { state.orders = state.orders.map(o => ({ ...o, seen: statusOf(o) })); save(); }
+/** Orders whose status changed since the customer last looked. */
+export const unseen = () => state.orders.filter(o => o.seen && o.seen !== statusOf(o));
 
 /** Ask the shop about every waiting order at once (one request, however many there are). */
 export async function refreshOrders() {

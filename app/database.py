@@ -424,6 +424,8 @@ UPGRADES = [
     ('categories', 'deleted', 'TINYINT(1) NOT NULL DEFAULT 0', 'INTEGER NOT NULL DEFAULT 0'),
     ('products', 'deleted', 'TINYINT(1) NOT NULL DEFAULT 0', 'INTEGER NOT NULL DEFAULT 0'),
     ('addons', 'deleted', 'TINYINT(1) NOT NULL DEFAULT 0', 'INTEGER NOT NULL DEFAULT 0'),
+    ('online_orders', 'edited_at', 'VARCHAR(30) NULL', 'TEXT NULL'),
+    ('online_orders', 'edit_count', 'INT NOT NULL DEFAULT 0', 'INTEGER NOT NULL DEFAULT 0'),
 ]
 # tables, indexes and views added after the first version
 NEW_TABLES = ['online_orders', 'online_sessions', 'online_blocks', 'stock_items', 'recipe_lines', 'stock_moves', 'expenses', 'cash_counts']

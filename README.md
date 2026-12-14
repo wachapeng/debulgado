@@ -265,11 +265,18 @@ Good to know:
 3. **The customer** picks drinks, enters their **name** (required), and taps **Send order**.
    The order goes straight to the POS.
    - **Photo grid or menu list:** the two buttons at the right of the category bar, as on the POS. The menu list shows one panel per category, each item on one line with its price, like the menu board. Tap a line to add it. The phone remembers the choice.
-   - **Your order** (the sheet that opens from the bottom bar) shows the chosen items two per row, each with its add-ons and − n +.
-4. **The customer's phone shows each order as a ticket, with the status on the ticket:** the top of the ticket is amber for **Waiting**, blue for **At the cashier**, green for **Paid** and red for **Cancelled** or **Removed**. Below that are the steps (Sent → At the cashier → Paid), the items and the total, with the receipt number once paid.
-   - **Several orders from one phone** (for example one per person in a group): the tickets are stacked, newest on top, each with its own status. **Back to the menu** keeps them; a green note on the menu ("You have 3 orders with the cashier") leads back to the list.
+   - **Your order** (the sheet that opens from the bottom bar) is a list like a menu: one compact row per item, with − n + and the line total, and its **add-ons** right under it. A small phone shows four or five items at once. Dine-in / Take-out, the name and the message scroll with the list; **Send order** stays at the bottom.
+   - **Add-ons** show under an item only if they are offered for its category (Menu → Add-ons → **Offer it for**). An add-on offered for no category shows nowhere, so the Add-ons list marks it **Not offered anywhere**, and saving one needs at least one category ticked.
+4. **Order status pop-up:** after **Send order**, a pop-up opens over the menu with each order as a ticket. The status is on the ticket: amber for **Waiting**, blue for **At the cashier**, green for **Paid** and red for **Cancelled** or **Removed**. Below that are the steps (Sent → At the cashier → Paid), the items and the total, with the receipt number once paid. **Back to the menu** closes it.
+   - **Order status button:** once an order is sent, a green **Order status** button stays at the top of the menu (with the category chips, so it doesn't scroll away). Its pill says how the order stands ("Ana · Waiting", "3 orders · 2 waiting"). While an order waits, or after a status changed, it gently grows and shrinks and its bell swings. Tapping it opens the pop-up. (Phones set to reduce motion don't animate.)
+   - **Several orders from one phone** (for example one per person in a group): the tickets are stacked, newest on top, each with its own status.
+   - A status change while the customer is on the menu (at the cashier, paid, cancelled) also shows a short notice.
    - **At most 5 orders waiting per phone.** With 5 waiting, **Send order** is greyed out with the reason under it. Once one is paid or cancelled, the phone can send another. The server checks this too (`MAX_WAITING` in `app/models/online_model.py`).
    - All of a phone's waiting orders are checked in one request, so more orders don't mean more requests.
+   - **Changing an order:** while a ticket says **Waiting**, it has **Edit order**. That opens **Edit your order** with the order's items, name and message; the customer changes them (and can tap more items on the menu) and taps **Save changes**. **Cancel** leaves the order as it was. A new order they had started in the meantime is kept for later.
+     - Once a cashier opens the order (**At the cashier**), it can't be changed from the phone any more: the button goes away, and the server refuses a change that arrives after the cashier opened it (the phone says to tell the cashier). If the cashier **Puts back** the order, it can be changed again.
+     - The POS shows a notice ("Ana changed their online order · now ₱708") and the order's card says **Edited** with the time. The 20 minutes before an unopened order is removed count from the last change.
+     - One order can be changed up to 10 times (`MAX_EDITS` in `app/models/online_model.py`); the changes need the same 30-minute scan as ordering.
 5. **On the POS** the **Online orders** bar lights up with the names, and a sound plays.
    - Tap the bar, then **Open in ticket** on an order. Its items land on the ticket with the customer's name.
    - Take payment as usual. The receipt, History and the CSV show the name.
@@ -277,7 +284,7 @@ Good to know:
    - **Message:** the customer can add a note (up to 300 characters, e.g. "less ice"). It shows at the bottom of their order, and on the ticket. A long one is cut to two lines with **Show more**.
 6. **Timers:** each order shows how long it has waited (Waiting 3:25).
    - After **7 minutes** without being opened, it moves to a folded section, **Waiting over 7 minutes**, at the bottom of the list. The bar shows "1 waiting over 7 min". Tap the section to open it.
-   - After **20 minutes** without being opened, it is removed. The customer's phone says the order was removed and to order again.
+   - After **20 minutes** without being opened (counted from when it was sent, or last changed by the customer), it is removed. The customer's phone says the order was removed and to order again.
    - An order already open on a ticket is never removed while you're serving it.
    - The minutes are set in `app/models/online_model.py` (`LATE_MINUTES`, `EXPIRE_MINUTES`).
 7. **Spam:** a phone that sends **10 orders within 30 minutes** is treated as spam.
@@ -299,6 +306,7 @@ Good to know:
 - Protection against pranks and spam, all checked on the server:
   - the secret key in the QR code, and 30 minutes per scan;
   - at most 5 orders waiting at a time from one phone;
+  - an order can only be changed by the phone that sent it (it holds the order's secret), only while no cashier has it open, and at most 10 times;
   - 10 orders from one phone in 30 minutes = spam (removed and blocked for a day);
   - one internet connection can scan at most 60 times and send at most 30 orders in 10 minutes (shop Wi-Fi puts many customers behind one connection, so these are generous);
   - each phone gets a random id in a cookie the page itself can't read. Someone who clears their browser data counts as a new phone, but still needs the QR code.
@@ -348,7 +356,7 @@ Good habits:
 - **Browse the live data:** TiDB Cloud has a **SQL Editor** where you can run, for example,
   `SELECT * FROM daily_sales;` or `SELECT * FROM daily_accounts ORDER BY day DESC;` against the `debulgado` database.
 - Money is stored in pesos with 2 decimals. Order times are the shop's local time.
-- **Updating from an older version:** a database made by an older version gets the new parts (the online order, QR session, spam, inventory and accounting tables, the `daily_accounts` view, and new columns such as `online_orders.customer_id`, `shop_settings.cashiers` and the `deleted` column of `categories`, `products` and `addons`) added automatically the next time the app starts. Nothing is deleted.
+- **Updating from an older version:** a database made by an older version gets the new parts (the online order, QR session, spam, inventory and accounting tables, the `daily_accounts` view, and new columns such as `online_orders.customer_id`, `shop_settings.cashiers`, the `deleted` column of `categories`, `products` and `addons`, and `online_orders.edited_at` and `edit_count`) added automatically the next time the app starts. Nothing is deleted.
   - The database then remembers which version its tables are at (`schema_signature` in `app_settings`), so each new server instance checks that one row instead of every table and column. A downloaded backup leaves this row out, so a restored database is checked once in full.
 - The order QR key is kept in `app_settings` (`order_key`). QR scans (`online_sessions`) and spam blocks (`online_blocks`) are short-lived and left out of the downloaded backup.
 - The shop password is stored only as a secure hash, never as plain text.

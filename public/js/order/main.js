@@ -1,5 +1,6 @@
 // Controller: the customer's order page (opened from the order QR code on their own phone).
-// Pick items, enter a name, tap Send order: the order appears on the POS, and this page shows its status.
+// Pick items, enter a name, tap Send order: the order appears on the POS, and the Order status pop-up
+// shows how it stands. Until a cashier opens it, Edit order on its ticket lets the customer change it.
 // Scanning the QR code opens this page with the shop's key (/order?k=...). The key is swapped for
 // 30 minutes of ordering; after that a "Time's up, scan again" screen covers the page.
 import * as M from './CustomerModel.js';
@@ -7,7 +8,7 @@ import * as V from './CustomerView.js';
 
 const root = document.getElementById('app');
 const $ = sel => root.querySelector(sel);
-const ui = { cat: 'all', error: '', showingMenu: false, gate: null, gateText: '', viewingStatus: false };
+const ui = { cat: 'all', error: '', gate: null, gateText: '', pop: false, popTitle: '' };
 let sending = false, pollTimer = 0, scanKey = '';
 // Photo grid or menu list, remembered on this phone.
 let view = (() => { try { return localStorage.getItem('order:view') === 'list' ? 'list' : 'grid'; } catch { return 'grid'; } })();
@@ -28,13 +29,18 @@ function render() {
     $('[data-shop]').textContent = menu.shop.name;
     document.title = `Order · ${menu.shop.name}`;
   }
-  $('[data-notice]').innerHTML = V.noticeHtml({ open: menu?.open, error: ui.error, waiting: M.waiting() });
+  renderNotice();
   if (!menu) { $('[data-grid]').innerHTML = ui.error ? '' : '<div class="empty" style="grid-column:1/-1">Loading the menu…</div>'; return; }
   if (ui.cat !== 'all' && !menu.categories.some(c => c.id === ui.cat)) ui.cat = 'all';
   $('[data-cats]').innerHTML = V.categoriesHtml(menu.categories, ui.cat);
   renderGrid();
   renderCart();
-  renderDone();
+  renderStatus();
+}
+/** The notices at the top, and the Order status button (it pulses while an order waits, or after a status changed). */
+function renderNotice() {
+  $('[data-notice]').innerHTML = V.noticeHtml({ open: M.state.menu?.open, error: ui.error });
+  $('[data-status]').innerHTML = V.statusButtonHtml(M.state.orders, M.waiting().length > 0 || M.unseen().length > 0);
 }
 function renderViews() {
   root.querySelectorAll('[data-view]').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
@@ -58,40 +64,64 @@ function renderCounts() {
   root.querySelectorAll('.prod[data-p]').forEach(el => { const n = c[el.dataset.p] || 0; el.classList.toggle('in-cart', !!n); el.querySelector('.count').textContent = n; });
 }
 function renderCart() {
-  const ls = M.lines(), n = M.count(ls), sum = M.total(ls);
+  const ls = M.lines(), n = M.count(ls), sum = M.total(ls), draft = M.editing();
   const bar = $('[data-cart-bar]');
-  bar.classList.toggle('hidden', !n);
-  bar.innerHTML = V.cartBarHtml(n, sum);
+  bar.classList.toggle('hidden', !n && !draft); // while changing an order, the bar stays (it leads back to Save or Cancel)
+  bar.classList.toggle('editing', !!draft);
+  bar.innerHTML = V.cartBarHtml(n, sum, draft ? editedName(draft) : null);
   const sheet = $('[data-sheet]');
   const focused = document.activeElement?.matches?.('[data-name]') ? '[data-name]' : document.activeElement?.matches?.('[data-note]') ? '[data-note]' : null;
-  sheet.innerHTML = V.sheetHtml({ lines: ls, sum, service: M.state.cart.service, name: M.state.name, note: M.state.note, addonsFor: M.addonsFor,
-    colorOf: M.colorOf, open: M.state.menu?.open, full: isFull(), maxWaiting: M.maxWaiting() });
-  if (focused) { const i = sheet.querySelector(focused); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  const scrolled = sheet.querySelector('.c-sheet-body')?.scrollTop || 0; // a tap on + or an add-on keeps the list where it was
+  sheet.innerHTML = V.sheetHtml({ lines: ls, sum, service: M.service(), name: M.nameNow(), note: M.noteNow(), addonsFor: M.addonsFor,
+    colorOf: M.colorOf, open: M.state.menu?.open, full: isFull(), maxWaiting: M.maxWaiting(), editing: draft ? { name: editedName(draft) } : null });
+  sheet.querySelector('.c-sheet-body').scrollTop = scrolled;
+  if (focused) { const i = sheet.querySelector(focused); i.focus({ preventScroll: true }); i.setSelectionRange(i.value.length, i.value.length); }
 }
+/** The name on the order being changed, as it was sent. */
+const editedName = d => M.state.orders.find(o => o.id === d.order_id)?.name || d.name;
 /** This phone already has the most orders waiting that it may have (5): Send is off until one is paid. */
 const isFull = () => M.waiting().length >= M.maxWaiting();
-/** Nothing scrolls behind a sheet or a full screen. */
+/** Nothing scrolls behind a sheet, the pop-up or a full screen. */
 const lockScroll = () => document.body.classList.toggle('no-scroll',
-  ['[data-sheet].open', '[data-done]:not(.hidden)', '[data-gate]:not(.hidden)'].some(sel => $(sel)));
+  ['[data-sheet].open', '[data-pop].open', '[data-gate]:not(.hidden)'].some(sel => $(sel)));
 function openSheet(open) {
   if (open) M.hello();
   $('[data-sheet]').classList.toggle('open', open);
   $('[data-sheet-back]').classList.toggle('open', open);
   lockScroll();
 }
-/** The status screen: every order this phone sent (newest first), until the customer has seen how they ended. */
-function renderDone() {
-  const show = M.state.orders.length > 0 && !ui.showingMenu;
-  $('[data-done]').classList.toggle('hidden', !show);
-  if (show) $('[data-done]').innerHTML = V.doneHtml(M.state.orders);
-  $('[data-notice]').innerHTML = V.noticeHtml({ open: M.state.menu?.open, error: ui.error, waiting: M.waiting() });
+/** The Order status button, and the pop-up when it is open: every order this phone sent (newest first),
+ *  until the customer has seen how they ended. */
+function renderStatus() {
+  if (ui.pop && !M.state.orders.length) return openPop(false);
+  if (ui.pop) {
+    const pop = $('[data-pop]'), scrolled = pop.querySelector('.c-pop-body')?.scrollTop || 0;
+    pop.innerHTML = V.statusHtml(M.state.orders, { title: ui.popTitle });
+    pop.querySelector('.c-pop-body').scrollTop = scrolled;
+    M.markSeen(); // looking at them now
+  }
+  renderNotice();
   lockScroll();
   schedulePoll();
+}
+/** Open or close the Order status pop-up. Closing it: finished orders have been seen, so they leave the list.
+ *  title: a heading for this time only (after a change: "Order updated!"). */
+function openPop(open, title = '') {
+  if (open && !M.state.orders.length) return;
+  const was = ui.pop;
+  ui.pop = open;
+  if (open && !was) ui.popTitle = title;
+  if (!open) ui.popTitle = '';
+  $('[data-pop]').classList.toggle('open', open);
+  $('[data-pop-back]').classList.toggle('open', open);
+  if (!open && was) M.forgetFinished();
+  renderStatus();
+  if (open && !was) $('[data-pop] [data-new-order]')?.focus({ preventScroll: true });
 }
 
 // ---------- the 30 minutes after scanning ----------
 function renderGate() {
-  const show = !!ui.gate && !ui.viewingStatus;
+  const show = !!ui.gate; // the Order status pop-up can open on top of it
   $('[data-gate]').classList.toggle('hidden', !show);
   if (show) $('[data-gate]').innerHTML = V.gateHtml(ui.gate, { text: ui.gateText, minutes: M.state.session?.minutes || 30,
     cartCount: M.count(M.lines()), waiting: M.waiting().length, canRetry: ui.gate === 'error' && !!scanKey });
@@ -100,8 +130,9 @@ function renderGate() {
 }
 /** Cover the page: scan first, time is up, blocked, or the scan didn't go through. */
 function setGate(kind, text = '') {
-  Object.assign(ui, { gate: kind, gateText: text, viewingStatus: false });
+  Object.assign(ui, { gate: kind, gateText: text });
   openSheet(false);
+  openPop(false);
   renderGate();
 }
 /** Swap the QR code's key for 30 minutes of ordering. */
@@ -151,18 +182,70 @@ async function sendOrder() {
   try {
     await M.send();
     openSheet(false);
-    ui.showingMenu = false;
-    renderGrid(); renderCart(); renderDone();
+    renderGrid(); renderCart(); openPop(true);
     navigator.vibrate?.(80);
   } catch (e) {
     const d = e.data || {};
     if (d.session_expired || d.need_scan) { M.endSession(); setGate('expired'); }
-    else if (d.blocked) { M.endSession(); setGate('blocked', e.message); M.refreshOrders().then(renderDone, () => {}); }
-    else if (d.too_many_waiting) { toast(e.message, 'bad'); M.refreshOrders().then(() => { renderDone(); renderCart(); }, () => {}); }
+    else if (d.blocked) { M.endSession(); setGate('blocked', e.message); M.refreshOrders().then(renderStatus, () => {}); }
+    else if (d.too_many_waiting) { toast(e.message, 'bad'); M.refreshOrders().then(() => { renderStatus(); renderCart(); }, () => {}); }
     else toast(e.message, 'bad');
     if (d.closed || d.menu_changed) await loadMenu();
     renderCart();
   } finally { sending = false; }
+}
+
+// ---------- changing a sent order ----------
+// Only while it waits and no cashier has opened it. The shop checks again when the change arrives:
+// if a cashier opened it meanwhile, the change is refused and the order stays as the cashier sees it.
+function startEdit(id) {
+  if (!M.sessionLeft()) return setGate('expired');
+  if (M.state.menu?.open === false) return toast('The shop is not taking phone orders right now, so orders can’t be changed here. Please ask at the counter.', 'bad');
+  if (M.editing()?.order_id !== id) {
+    const started = M.startEdit(id);
+    if (!started) { toast('This order can no longer be changed here. Please ask at the counter.', 'bad'); return renderStatus(); }
+    if (started.missing.length) toast(`No longer on the menu, so left out: ${started.missing.join(', ')}`, 'bad');
+  }
+  openPop(false);
+  renderGrid(); renderCart();
+  openSheet(true);
+}
+async function saveEdit() {
+  const input = $('[data-name]');
+  M.setName(input.value);
+  if (!M.nameNow().trim()) {
+    $('[data-name-error]').classList.remove('hidden');
+    input.classList.add('invalid');
+    input.focus();
+    return;
+  }
+  if (sending) return;
+  sending = true;
+  const btn = $('[data-save-edit]');
+  btn.disabled = true; btn.querySelector('span').textContent = 'Saving…';
+  try {
+    await M.saveEdit();
+    openSheet(false);
+    renderGrid(); renderCart(); openPop(true, 'Order updated!'); // its ticket says Edited, with the time
+    navigator.vibrate?.(60);
+  } catch (e) {
+    const d = e.data || {};
+    if (d.session_expired || d.need_scan) { M.endSession(); setGate('expired'); } // the changes are kept: scan, then Save again
+    else if (d.blocked) { M.cancelEdit(); M.endSession(); setGate('blocked', e.message); }
+    else if (d.locked || d.gone) {
+      M.cancelEdit(); openSheet(false); toast(e.message, 'bad');
+      try { await M.refreshOrders(); } catch { /* shown as it was */ }
+      renderGrid(); renderCart(); openPop(true);
+    } else toast(e.message, 'bad');
+    if (d.closed || d.menu_changed) await loadMenu();
+    renderCart();
+  } finally { sending = false; }
+}
+function cancelEdit() {
+  M.cancelEdit();
+  openSheet(false);
+  renderGrid(); renderCart();
+  toast('Your order stays as it was.');
 }
 
 // ---------- after sending: follow the order ----------
@@ -179,10 +262,30 @@ function schedulePoll() {
   pollTimer = setTimeout(() => { if (document.visibilityState === 'visible') checkOrders(); else schedulePoll(); },
     waited < SLOWER_AFTER ? POLL_FIRST : POLL_LATER);
 }
+const CHANGED = {
+  at_counter: [o => `${o.name}: the cashier has your order. Pay at the counter.`, 'good'],
+  paid: [o => `${o.name}: paid. Thank you!`, 'good'],
+  cancelled: [o => `${o.name}’s order was cancelled. Please ask at the counter.`, 'bad'],
+  expired: [o => `${o.name}’s order waited 20 minutes, so it was removed.`, 'bad'],
+  spam: [o => `${o.name}’s order was removed.`, 'bad'],
+  gone: [o => `${o.name}’s order is no longer in the shop’s list.`, 'bad'],
+};
 async function checkOrders() {
-  const wasFull = isFull();
+  const wasFull = isFull(), before = new Map(M.state.orders.map(o => [o.id, M.statusOf(o)]));
   try { await M.refreshOrders(); } catch { /* try again next time */ }
-  renderDone(); // schedules the next check
+  const draft = M.editing(), edited = draft && M.state.orders.find(o => o.id === draft.order_id);
+  if (draft && !M.canEdit(edited)) { // a cashier opened it (or it ended) while it was being changed here
+    M.cancelEdit(); openSheet(false); renderGrid(); renderCart();
+    toast(edited?.status === 'waiting' ? `The cashier opened ${edited.name}’s order, so it can’t be changed here now. Tell the cashier at the counter.`
+      : 'That order can no longer be changed here.', 'bad');
+    openPop(true);
+  } else if (!ui.pop) {
+    for (const o of M.state.orders) {
+      const was = before.get(o.id), now = M.statusOf(o), say = CHANGED[now];
+      if (was && was !== now && say) toast(say[0](o), say[1]);
+    }
+  }
+  renderStatus(); // schedules the next check
   if (isFull() !== wasFull) renderCart(); // an order was paid: Send works again
 }
 
@@ -204,9 +307,9 @@ function bind() {
   grid.addEventListener('keydown', e => { const p = e.target.closest('[data-p]'); if (p && (e.key === 'Enter' || e.key === ' ') && e.target === p) { e.preventDefault(); M.add(p.dataset.p); commit(); } });
   $('[data-cart-bar]').addEventListener('click', () => openSheet(true));
   $('[data-sheet-back]').addEventListener('click', () => openSheet(false));
-  $('[data-notice]').addEventListener('click', e => {
-    if (e.target.closest('[data-retry]')) loadMenu();
-    if (e.target.closest('[data-view-sent]')) { ui.showingMenu = false; renderDone(); }
+  $('[data-notice]').addEventListener('click', e => { if (e.target.closest('[data-retry]')) loadMenu(); });
+  $('[data-status]').addEventListener('click', e => {
+    if (e.target.closest('[data-view-sent]')) { openPop(true); if (M.waiting().length) checkOrders(); }
   });
 
   const sheet = $('[data-sheet]');
@@ -215,10 +318,12 @@ function bind() {
     const d = b.dataset;
     if (d.closeSheet !== undefined) return openSheet(false);
     if (d.inc) { M.inc(Number(d.inc)); return commit(); }
-    if (d.dec) { M.dec(Number(d.dec)); commit(); if (!M.lines().length) openSheet(false); return; }
+    if (d.dec) { M.dec(Number(d.dec)); commit(); if (!M.lines().length && !M.editing()) openSheet(false); return; }
     if (d.addon) { M.toggleAddon(Number(d.line), d.addon); return commit(); }
     if (d.service) { M.setService(d.service); return renderCart(); }
     if (d.send !== undefined) return sendOrder();
+    if (d.saveEdit !== undefined) return saveEdit();
+    if (d.cancelEdit !== undefined) return cancelEdit();
   });
   sheet.addEventListener('input', e => {
     if (e.target.matches('[data-note]')) M.setNote(e.target.value);
@@ -229,21 +334,21 @@ function bind() {
   });
   sheet.addEventListener('keydown', e => { if (e.target.matches('[data-name]') && e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
 
-  $('[data-done]').addEventListener('click', e => {
-    if (!e.target.closest('[data-new-order]')) return;
-    // Finished orders have been seen: they leave the list. Waiting ones stay (the notice on the menu leads back to them).
-    ui.showingMenu = M.waiting().length > 0;
-    M.forgetFinished();
-    ui.viewingStatus = false;
-    renderDone(); renderGate(); renderCart(); window.scrollTo({ top: 0 });
+  // The pop-up: Back to the menu (or ×, or a tap beside it) closes it; finished orders then leave the list.
+  $('[data-pop]').addEventListener('click', e => {
+    const edit = e.target.closest('[data-edit-order]');
+    if (edit) return startEdit(edit.dataset.editOrder);
+    if (e.target.closest('[data-new-order], [data-close-pop]')) { openPop(false); renderCart(); }
   });
+  $('[data-pop-back]').addEventListener('click', () => openPop(false));
   $('[data-gate]').addEventListener('click', e => {
     if (e.target.closest('[data-retry-scan]')) return scan();
-    if (e.target.closest('[data-gate-status]')) { Object.assign(ui, { viewingStatus: true, showingMenu: false }); renderGate(); renderDone(); }
+    if (e.target.closest('[data-gate-status]')) openPop(true);
   });
 
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
+    if (ui.pop) return openPop(false);
     openSheet(false);
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (M.waiting().length) checkOrders(); else schedulePoll(); } });

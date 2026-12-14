@@ -24,9 +24,12 @@ let fetchedAt = Date.now();
 /** Seconds an order has been waiting, counting on from the server's number. */
 export const ageOf = o => (o.age || 0) + (Date.now() - fetchedAt) / 1000;
 export const isLate = o => ageOf(o) >= state.lateMinutes * 60;
-/** Orders still in the list: nobody opened them within 20 minutes → gone (the server removes them too). */
-export const live = () => state.orders.filter(o => o.opened_by || ageOf(o) < state.expireMinutes * 60);
+/** Seconds since the order was sent or last changed by the customer (the 20 minutes count from then). */
+export const idleOf = o => (o.idle ?? o.age ?? 0) + (Date.now() - fetchedAt) / 1000;
+/** Orders still in the list: nobody opened them within 20 minutes of the last change → gone (the server removes them too). */
+export const live = () => state.orders.filter(o => o.opened_by || idleOf(o) < state.expireMinutes * 60);
 const seen = new Set();     // orders already announced on this device
+const editSeen = new Map(); // order -> the last change by its customer already announced here
 const spamSeen = new Set(); // spam blocks already announced
 const paidHere = new Set(); // paid on this device; hidden until the server hears about the sale
 let timer = 0, busy = false, first = true, started = false, failures = 0, current = null;
@@ -47,7 +50,9 @@ export async function refresh() {
     // The first look only fills the list, without a chime. A device that doesn't receive orders never chimes.
     const quiet = first || !receiving();
     const added = quiet ? [] : orders.filter(o => !seen.has(o.id));
-    orders.forEach(o => seen.add(o.id));
+    // A customer changed an order this device already had: announced too (a new order's own changes are not).
+    const edited = quiet ? [] : orders.filter(o => o.edited_at && seen.has(o.id) && editSeen.get(o.id) !== o.edited_at);
+    orders.forEach(o => { seen.add(o.id); editSeen.set(o.id, o.edited_at || ''); });
     const spam = data.spam || [], spamKey = g => g.id + '|' + g.blocked_at;
     const spamAdded = quiet ? [] : spam.filter(g => !spamSeen.has(spamKey(g)));
     spam.forEach(g => spamSeen.add(spamKey(g)));
@@ -56,7 +61,7 @@ export async function refresh() {
     Object.assign(state, { ready: true, open: data.open, orders, error: '', activityAge: data.activity_age,
       lateMinutes: data.late_minutes || 7, expireMinutes: data.expire_minutes || 20, spam, orderKey: data.order_key || state.orderKey,
       sessionMinutes: data.session_minutes || 30, spamOrders: data.spam_orders || 10, spamMinutes: data.spam_minutes || 30 });
-    emit('online', { added, spamAdded });
+    emit('online', { added, spamAdded, edited });
     if (data.menu_seq) emit('server-changes', data.menu_seq); // the menu or shop changed on another device: SyncService syncs
   } catch (e) {
     failures++;

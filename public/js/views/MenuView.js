@@ -52,7 +52,8 @@ export function addonsHtml(addons, categoryName) {
   return `<div class="panel table-wrap"><table class="menu-table">${cols('name', 'money', 'name', 'status', 'act')}
     <thead><tr><th>Add-on</th><th class="num">Price</th><th>Offered for</th><th>Status</th><th></th></tr></thead><tbody>
     ${addons.map(a => `<tr class="click" data-edit="${esc(a.id)}"><td class="name-cell"><b>${esc(a.name)}</b>${a.active ? '' : '<span class="m-status"><span class="badge">Hidden</span></span>'}</td><td class="num">${peso(a.price)}</td>
-      <td class="muted name-cell">${a.category_ids.map(id => esc(categoryName(id))).filter(Boolean).join(', ') || 'Nothing yet'}</td><td>${status(a.active)}</td><td class="act">${editBtn(a.id, a.name)}</td></tr>`).join('')}
+      <td class="muted name-cell">${a.category_ids.map(id => esc(categoryName(id))).filter(Boolean).join(', ')
+        || '<span class="badge warn" title="It shows nowhere: tick the categories it is for">Not offered anywhere</span>'}</td><td>${status(a.active)}</td><td class="act">${editBtn(a.id, a.name)}</td></tr>`).join('')}
     </tbody></table></div>`;
 }
 
@@ -90,7 +91,7 @@ export const photoPreview = (image, category) => image ? `<img src="${esc(image)
 
 export const addonForm = (a, categories) => `<div class="stack">
   <div class="grid2">${field('Add-on name', `<input name="name" value="${esc(a.name || '')}">`)}${field('Price (₱)', `<input name="price" inputmode="decimal" value="${a.price != null ? a.price / 100 : ''}">`)}</div>
-  <div><div class="muted small" style="margin-bottom:6px">Offer it for</div><div class="row">${categories.map(c => `<label class="check"><input type="checkbox" data-cat="${esc(c.id)}" ${(a.category_ids || []).includes(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('')}</div></div>
+  <div><div class="muted small" style="margin-bottom:6px">Offer it for <span class="muted">(it shows under items in these categories, on the POS and on customers’ phones)</span></div><div class="row">${categories.map(c => `<label class="check"><input type="checkbox" data-cat="${esc(c.id)}" ${(a.category_ids || []).includes(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('')}</div></div>
   ${activeBox(a, 'On sale in the POS')}</div>`;
 
 /** color: the color the category has now (its own, or the automatic one). */

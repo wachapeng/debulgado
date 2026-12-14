@@ -2,7 +2,8 @@
 
 A customer scans the order QR code in the shop, chooses items, gives a name, and taps Send order.
 The order waits here until a cashier opens it on the POS and takes payment; the sale is
-then saved like any other (orders table) and this row is marked paid.
+then saved like any other (orders table) and this row is marked paid. Until a cashier opens it
+("At the cashier" on the customer's phone), the customer can still change it from their phone.
 
 Against pranks and spam:
   - The QR code holds a secret key. Scanning it lets that phone order for 30 minutes (a "session");
@@ -28,7 +29,8 @@ from . import settings_model
 MAX_LINES = 30        # different items in one order
 MAX_QTY = 20          # of one item
 LATE_MINUTES = 7      # after this the POS moves a waiting order to "Waiting a long time"
-EXPIRE_MINUTES = 20   # after this an order nobody opened is removed (the customer's phone says so)
+EXPIRE_MINUTES = 20   # after this an order nobody opened is removed (counted from when it was sent or last changed)
+MAX_EDITS = 10        # times a customer can change one order from their phone
 MAX_NOTE = 300        # characters in the customer's message
 KEEP_DAYS = 30        # online orders older than this are deleted (the sales themselves stay)
 BUSY_LIMIT = 60       # waiting orders in the last hour before new ones are refused
@@ -84,13 +86,19 @@ def expire_old(db, force=False):
     if not force and now - _expired_check < 60:
         return
     _expired_check = now
-    db.run("UPDATE online_orders SET status = 'expired', updated_at = ? WHERE status = 'waiting' AND opened_by IS NULL AND created_at < ?",
-           now_iso(), _iso_hours_ago(EXPIRE_MINUTES / 60))
+    db.run("UPDATE online_orders SET status = 'expired', updated_at = ? WHERE status = 'waiting' AND opened_by IS NULL "
+           'AND COALESCE(edited_at, created_at) < ?', now_iso(), _iso_hours_ago(EXPIRE_MINUTES / 60))
+
+
+def _last_change(row):
+    """When the order was sent, or last changed by the customer."""
+    return row.get('edited_at') or row['created_at']
 
 
 def _overdue(row):
-    """Waiting over EXPIRE_MINUTES and not open on any ticket: expired, even before the cleanup marks it."""
-    return row['status'] == 'waiting' and not row.get('opened_by') and _age_seconds(row['created_at']) >= EXPIRE_MINUTES * 60
+    """Waiting over EXPIRE_MINUTES since it was sent (or last changed) and not open on any ticket:
+    expired, even before the cleanup marks it."""
+    return row['status'] == 'waiting' and not row.get('opened_by') and _age_seconds(_last_change(row)) >= EXPIRE_MINUTES * 60
 
 
 # ---------- the QR code key and the 30-minute sessions ----------
@@ -354,6 +362,14 @@ def _priced_items(db, raw_items):
     return items
 
 
+def _clean_name(value):
+    return re.sub(r'\s+', ' ', str(value or '')).strip()[:40]
+
+
+def _clean_note(value):
+    return re.sub(r'[ \t]+', ' ', re.sub(r'\n{3,}', '\n\n', str(value or '').replace('\r', ''))).strip()[:MAX_NOTE] or None
+
+
 def create(db, body):
     """A customer sends an order. Returns what the customer's phone keeps (including its secret)."""
     order_id = str(body.get('id') or '')
@@ -369,8 +385,7 @@ def create(db, body):
         raise Refused(BLOCKED_TEXT, 403, blocked=True)
     if not is_open(db):
         raise Refused('The shop is not taking phone orders right now. Please order at the counter.', 403, closed=True)
-    name = re.sub(r'\s+', ' ', str(body.get('name') or '')).strip()[:40]
-    note = re.sub(r'[ \t]+', ' ', re.sub(r'\n{3,}', '\n\n', str(body.get('note') or '').replace('\r', ''))).strip()[:MAX_NOTE] or None
+    name, note = _clean_name(body.get('name')), _clean_note(body.get('note'))
     if not name:
         raise Refused('Enter your name, so the cashier knows whose order it is.', 400, need_name=True)
     if waiting_count(db, customer_id) >= MAX_WAITING:
@@ -409,14 +424,62 @@ def create(db, body):
 def waiting_count(db, customer_id):
     """Orders this phone has waiting right now (not paid, cancelled or removed, and not past 20 minutes unopened)."""
     return db.one("SELECT COUNT(*) AS n FROM online_orders WHERE customer_id = ? AND status = 'waiting' "
-                  'AND (opened_by IS NOT NULL OR created_at >= ?)', customer_id, _iso_hours_ago(EXPIRE_MINUTES / 60))['n']
+                  'AND (opened_by IS NOT NULL OR COALESCE(edited_at, created_at) >= ?)', customer_id, _iso_hours_ago(EXPIRE_MINUTES / 60))['n']
+
+
+def _why_locked(row):
+    """Why an order can no longer be changed from the phone (it isn't waiting any more)."""
+    if row['status'] == 'paid':
+        return 'This order is already paid, so it can’t be changed.'
+    if row['status'] == 'cancelled':
+        return 'The shop cancelled this order. Please ask at the counter.'
+    if row['status'] == 'spam':
+        return 'This order was removed. Please order at the counter.'
+    return f'This order waited {EXPIRE_MINUTES} minutes and was removed. Order again or ask at the counter.'
+
+
+def edit(db, order_id, body):
+    """The customer changes an order from their phone. Only while it waits and no cashier has opened it:
+    once it is open on a ticket ("At the cashier"), changes are made at the counter.
+    body: the order's secret (key), the session from a QR scan in the last 30 minutes, and the new
+    name, note, service and items (priced again here). Returns the order as the phone shows it."""
+    order_id = text(order_id, 64) or ''
+    session = _session_for_order(db, body.get('session'))  # still inside the shop's 30 minutes
+    if is_blocked(db, session['customer_id']):
+        raise Refused(BLOCKED_TEXT, 403, blocked=True)
+    if not is_open(db):
+        raise Refused('The shop is not taking phone orders right now, so orders can’t be changed here. Please ask at the counter.',
+                      403, closed=True)
+    name, note = _clean_name(body.get('name')), _clean_note(body.get('note'))
+    if not name:
+        raise Refused('Enter your name, so the cashier knows whose order it is.', 400, need_name=True)
+    items = _priced_items(db, body.get('items'))
+    with db.transaction():
+        row = db.one('SELECT * FROM online_orders WHERE id = ?' + db.for_update, order_id)
+        if not row or not _same_secret(body.get('key'), row['secret']):
+            raise Refused('This order is no longer in the shop’s list. Please ask at the counter.', 404, gone=True)
+        if row['status'] != 'waiting' or _overdue(row):
+            raise Refused(_why_locked(row), 409, locked=True)
+        if row['opened_by']:  # checked inside the same transaction as the change, so a cashier opening it at that moment wins
+            raise Refused('The cashier already has your order open, so it can’t be changed here now. '
+                          'Tell the cashier at the counter what you’d like to change.', 409, locked=True, at_counter=True)
+        if int(row.get('edit_count') or 0) >= MAX_EDITS:
+            raise Refused(f'This order was changed {MAX_EDITS} times already. Please ask at the counter for any more changes.',
+                          429, too_many_edits=True)
+        now = now_iso()
+        db.run('UPDATE online_orders SET customer_name = ?, note = ?, service = ?, items = ?, item_count = ?, total = ?, '
+               'edited_at = ?, edit_count = edit_count + 1, updated_at = ? WHERE id = ?',
+               name, note, 'take-out' if body.get('service') == 'take-out' else 'dine-in', json.dumps(items, ensure_ascii=False),
+               sum(i['qty'] for i in items), to_pesos(sum(i['line_total'] for i in items)), now, now, row['id'])
+    touch_activity(db)  # the POS checks every 3 seconds for a while, so the cashier sees the change at once
+    return customer_view(db.one('SELECT * FROM online_orders WHERE id = ?', order_id))
 
 
 def customer_view(row, with_secret=False, receipt_no=None):
     view = {'id': row['id'], 'name': row['customer_name'], 'note': row.get('note'), 'service': row['service'], 'items': json.loads(row['items']),
             'item_count': row['item_count'], 'total': to_centavos(row['total']), 'status': row['status'],
             'at_counter': bool(row.get('opened_by')) and row['status'] == 'waiting',
-            'receipt_no': receipt_no, 'created_at': row['created_at']}
+            'receipt_no': receipt_no, 'created_at': row['created_at'], 'edited_at': row.get('edited_at')}
     if with_secret:
         view['secret'] = row['secret']
     return view
@@ -466,15 +529,18 @@ def _pos_view(row):
     return {'id': row['id'], 'name': row['customer_name'], 'note': row.get('note'), 'service': row['service'], 'items': json.loads(row['items']),
             'item_count': row['item_count'], 'total': to_centavos(row['total']), 'status': row['status'],
             'opened_by': row['opened_by'], 'opened_by_name': row['opened_by_name'], 'created_at': row['created_at'],
-            'age': _age_seconds(row['created_at'])}  # seconds waiting, by the server's clock (devices' clocks can be off)
+            'edited_at': row.get('edited_at'), 'edits': int(row.get('edit_count') or 0),
+            # seconds since it was sent, and since it was sent or last changed (when the 20 minutes start),
+            # by the server's clock (devices' clocks can be off)
+            'age': _age_seconds(row['created_at']), 'idle': _age_seconds(_last_change(row))}
 
 
 def waiting(db):
     """Orders waiting for the cashier. Ones nobody opened within 20 minutes are left out here, so the
     list is right even between the once-a-minute cleanups."""
     expire_old(db)
-    rows = db.all("SELECT * FROM online_orders WHERE status = 'waiting' AND (opened_by IS NOT NULL OR created_at >= ?) ORDER BY created_at",
-                  _iso_hours_ago(EXPIRE_MINUTES / 60))
+    rows = db.all("SELECT * FROM online_orders WHERE status = 'waiting' "
+                  'AND (opened_by IS NOT NULL OR COALESCE(edited_at, created_at) >= ?) ORDER BY created_at', _iso_hours_ago(EXPIRE_MINUTES / 60))
     return [_pos_view(r) for r in rows]
 
 

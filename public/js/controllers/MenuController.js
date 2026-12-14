@@ -135,6 +135,8 @@ async function edit(id) {
       } else if (table === 'addons') {
         if (String(f.price).trim() === '') throw new Error('Enter a price.');
         saved = { ...row, name, price: toCentavos(f.price), active: f.active ? 1 : 0, category_ids: [...el.querySelectorAll('[data-cat]:checked')].map(x => x.dataset.cat) };
+        // An add-on offered for no category shows nowhere (not on the POS, not on customers' phones).
+        if (!saved.category_ids.length) throw new Error('Tick at least one category under “Offer it for”. An add-on only shows under items in those categories.');
       } else saved = { ...row, name, sort: Number(f.sort) || (row.sort ?? 99), active: f.active ? 1 : 0, color: el.querySelector('[name=color]:checked')?.value || null };
       if (recipe) saved.recipe = readRecipe(el);
       delete saved.dirty; delete saved.fields;

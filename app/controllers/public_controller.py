@@ -4,7 +4,8 @@ No sign-in here. What protects the shop: the order QR code holds a secret key, a
 scan lets the phone order for 30 minutes only; a phone that sends 10 orders in 30 minutes
 is blocked as spam; a name is required; prices always come from the database; each
 connection can only scan and order so often; the shop can cancel any order, change the
-QR code, and close phone orders from the POS.
+QR code, and close phone orders from the POS. A customer can change their own order (with its
+secret) until a cashier opens it on the POS.
 """
 import time
 
@@ -97,6 +98,20 @@ def create_order():
     except online_model.Refused as e:
         return jsonify(error=str(e), **e.extra), e.status
     return jsonify(order)
+
+
+def edit_order(order_id):
+    """The customer changes an order from their phone, before a cashier opens it."""
+    if _slow_down(limit=60, kind='edit'):
+        return jsonify(error='Too many changes from this connection. Wait a few minutes or ask at the counter.'), 429
+    body = request.get_json(silent=True) or {}
+    try:
+        order = online_model.edit(get_db(), order_id, body)
+    except online_model.Refused as e:
+        return jsonify(error=str(e), **e.extra), e.status
+    response = jsonify(order)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 def order_statuses():
