@@ -235,3 +235,9 @@ export async function refreshOrders() {
 }
 /** The customer has seen how their finished orders ended: take them off the list. */
 export function forgetFinished() { state.orders = waiting(); save(); }
+
+// ---------- the How to order guide ----------
+// It opens each time the page is opened or a QR code is scanned, unless the customer ticked
+// "Don't show this again" on this phone. The ? beside the timer always opens it.
+export const howtoHidden = () => read('order:howto:hidden', false) === true;
+export function setHowtoHidden(hidden) { write('order:howto:hidden', !!hidden); }

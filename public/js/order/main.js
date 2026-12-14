@@ -1,6 +1,7 @@
 // Controller: the customer's order page (opened from the order QR code on their own phone).
 // Pick items, enter a name, tap Send order: the order appears on the POS, and the Order status pop-up
 // shows how it stands. Until a cashier opens it, Edit order on its ticket lets the customer change it.
+// A short "How to order" guide opens each time the page opens or a QR code is scanned (unless hidden).
 // Scanning the QR code opens this page with the shop's key (/order?k=...). The key is swapped for
 // 30 minutes of ordering; after that a "Time's up, scan again" screen covers the page.
 import * as M from './CustomerModel.js';
@@ -8,7 +9,7 @@ import * as V from './CustomerView.js';
 
 const root = document.getElementById('app');
 const $ = sel => root.querySelector(sel);
-const ui = { cat: 'all', error: '', gate: null, gateText: '', pop: false, popTitle: '' };
+const ui = { cat: 'all', error: '', gate: null, gateText: '', pop: false, popTitle: '', howto: -1 }; // howto: the guide's step, -1 = closed
 let sending = false, pollTimer = 0, scanKey = '';
 // Photo grid or menu list, remembered on this phone.
 let view = (() => { try { return localStorage.getItem('order:view') === 'list' ? 'list' : 'grid'; } catch { return 'grid'; } })();
@@ -36,6 +37,7 @@ function render() {
   renderGrid();
   renderCart();
   renderStatus();
+  if (ui.howto >= 0) renderHowto(); // the menu came in: its pictures use this shop's first item
 }
 /** The notices at the top, and the Order status button (it pulses while an order waits, or after a status changed). */
 function renderNotice() {
@@ -68,6 +70,7 @@ function renderCart() {
   const bar = $('[data-cart-bar]');
   bar.classList.toggle('hidden', !n && !draft); // while changing an order, the bar stays (it leads back to Save or Cancel)
   bar.classList.toggle('editing', !!draft);
+  bar.classList.toggle('pulse', !!(n || draft)); // grows and shrinks like Order status, so it isn't missed
   bar.innerHTML = V.cartBarHtml(n, sum, draft ? editedName(draft) : null);
   const sheet = $('[data-sheet]');
   const focused = document.activeElement?.matches?.('[data-name]') ? '[data-name]' : document.activeElement?.matches?.('[data-note]') ? '[data-note]' : null;
@@ -81,9 +84,9 @@ function renderCart() {
 const editedName = d => M.state.orders.find(o => o.id === d.order_id)?.name || d.name;
 /** This phone already has the most orders waiting that it may have (5): Send is off until one is paid. */
 const isFull = () => M.waiting().length >= M.maxWaiting();
-/** Nothing scrolls behind a sheet, the pop-up or a full screen. */
+/** Nothing scrolls behind a sheet, a pop-up or a full screen. */
 const lockScroll = () => document.body.classList.toggle('no-scroll',
-  ['[data-sheet].open', '[data-pop].open', '[data-gate]:not(.hidden)'].some(sel => $(sel)));
+  ['[data-sheet].open', '[data-pop].open', '[data-howto].open', '[data-gate]:not(.hidden)'].some(sel => $(sel)));
 function openSheet(open) {
   if (open) M.hello();
   $('[data-sheet]').classList.toggle('open', open);
@@ -119,6 +122,30 @@ function openPop(open, title = '') {
   if (open && !was) $('[data-pop] [data-new-order]')?.focus({ preventScroll: true });
 }
 
+// ---------- the How to order guide ----------
+/** The shop's own first item and its add-ons, so the guide's pictures look like this menu. */
+function howtoSample() {
+  const p = M.state.menu?.products?.[0];
+  return p ? { product: p, category: M.categoryName(p.category_id), addons: M.addonsFor(p) } : {};
+}
+function renderHowto() {
+  const el = $('[data-howto]'), open = ui.howto >= 0;
+  el.classList.toggle('open', open);
+  $('[data-howto-back]').classList.toggle('open', open);
+  if (open) el.innerHTML = V.howtoHtml(ui.howto, { hidden: M.howtoHidden(), sample: howtoSample(), minutes: M.state.session?.minutes || 30 });
+  lockScroll();
+}
+/** Open the guide at a step (Next, Back, a dot, a swipe), or close it with -1 (Skip, Start ordering, ×, Esc). */
+function showHowto(step) {
+  const was = ui.howto;
+  ui.howto = Math.max(-1, Math.min(V.HOWTO_STEPS - 1, step));
+  renderHowto();
+  if (ui.howto >= 0) $('[data-howto] [data-howto-next]')?.focus({ preventScroll: true });
+  else if (was >= 0) $('[data-howto-open]')?.focus({ preventScroll: true });
+}
+/** On opening the page or scanning: the guide, unless the customer hid it or a cover is showing. */
+function maybeHowto() { if (!M.howtoHidden() && !ui.gate && ui.howto < 0) showHowto(0); }
+
 // ---------- the 30 minutes after scanning ----------
 function renderGate() {
   const show = !!ui.gate; // the Order status pop-up can open on top of it
@@ -143,6 +170,7 @@ async function scan() {
     Object.assign(ui, { gate: null, gateText: '' });
     renderGate();
     M.hello(true);
+    maybeHowto();
   } catch (e) {
     const d = e.data || {};
     if (d.blocked) setGate('blocked', e.message);
@@ -341,6 +369,29 @@ function bind() {
     if (e.target.closest('[data-new-order], [data-close-pop]')) { openPop(false); renderCart(); }
   });
   $('[data-pop-back]').addEventListener('click', () => openPop(false));
+
+  // The guide: Next / Back / a dot / a swipe move through it; Skip, Start ordering or a tap beside it closes it.
+  $('[data-howto-open]').addEventListener('click', () => showHowto(0));
+  $('[data-howto-back]').addEventListener('click', () => showHowto(-1));
+  const guide = $('[data-howto]');
+  guide.addEventListener('click', e => {
+    if (e.target.closest('[data-howto-skip]')) return showHowto(-1);
+    if (e.target.closest('[data-howto-next]')) return showHowto(ui.howto >= V.HOWTO_STEPS - 1 ? -1 : ui.howto + 1);
+    if (e.target.closest('[data-howto-prev]')) return showHowto(ui.howto - 1);
+    const dot = e.target.closest('[data-howto-go]');
+    if (dot) showHowto(Number(dot.dataset.howtoGo));
+  });
+  guide.addEventListener('change', e => { if (e.target.matches('[data-howto-hide]')) M.setHowtoHidden(e.target.checked); });
+  let swipeX = null;
+  guide.addEventListener('pointerdown', e => { swipeX = e.target.closest('.c-howto-body') ? e.clientX : null; });
+  guide.addEventListener('pointerup', e => {
+    if (swipeX === null) return;
+    const dx = e.clientX - swipeX;
+    swipeX = null;
+    if (Math.abs(dx) < 50) return;
+    if (dx < 0 && ui.howto < V.HOWTO_STEPS - 1) showHowto(ui.howto + 1);
+    if (dx > 0 && ui.howto > 0) showHowto(ui.howto - 1);
+  });
   $('[data-gate]').addEventListener('click', e => {
     if (e.target.closest('[data-retry-scan]')) return scan();
     if (e.target.closest('[data-gate-status]')) openPop(true);
@@ -348,6 +399,7 @@ function bind() {
 
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
+    if (ui.howto >= 0) return showHowto(-1);
     if (ui.pop) return openPop(false);
     openSheet(false);
   });
@@ -364,6 +416,7 @@ if (opened) {
   history.replaceState(null, '', location.pathname); // the key isn't left in the address bar (or in a shared link)
   scan();
 } else if (!M.sessionLeft()) setGate(M.state.session ? 'expired' : 'scan');
+else maybeHowto(); // opened again within the 30 minutes (a reload, a tab brought back)
 setInterval(tick, 1000);
 tick();
 loadMenu().then(() => { if (M.state.cart.lines.length) M.hello(); });

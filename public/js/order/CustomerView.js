@@ -8,6 +8,7 @@ export const layout = () => `
     <img class="brand-mark" src="/icons/icon.svg" alt="" width="40" height="40">
     <div class="c-head-text"><div class="c-shop" data-shop>Coffee shop</div><div class="c-sub">Order here, then pay at the counter</div></div>
     <div class="c-timer" data-timer hidden role="timer" aria-live="off"></div>
+    <button class="c-help" data-howto-open aria-label="How to order" title="How to order">?</button>
   </header>
   <main class="c-main">
     <div data-notice></div>
@@ -26,7 +27,9 @@ export const layout = () => `
   <section class="c-sheet" data-sheet aria-label="Your order"></section>
   <section class="c-gate hidden" data-gate aria-live="polite"></section>
   <div class="pop-back" data-pop-back></div>
-  <section class="c-pop" data-pop role="dialog" aria-modal="true" aria-labelledby="c-pop-title"></section>`;
+  <section class="c-pop" data-pop role="dialog" aria-modal="true" aria-labelledby="c-pop-title"></section>
+  <div class="pop-back howto-back" data-howto-back></div>
+  <section class="c-pop c-howto" data-howto role="dialog" aria-modal="true" aria-labelledby="c-howto-title"></section>`;
 
 /** "24 min left" (seconds in the last minute). */
 export function timerHtml(ms) {
@@ -220,4 +223,59 @@ export function statusHtml(orders, { title: asked = '' } = {}) {
       <div class="c-orders">${orders.map(ticketHtml).join('')}</div>
     </div></div>
     <div class="c-pop-foot"><button class="btn ${waiting ? 'soft' : 'primary'} lg" data-new-order>${waiting ? 'Back to the menu' : 'Start a new order'}</button></div>`;
+}
+
+// ---------- the How to order guide ----------
+export const HOWTO_STEPS = 4;
+
+/** The "How to order" guide: four short steps the customer pages through (Next, Back, the dots, or a swipe),
+ *  skips, or hides for next time. Each step has a small picture of the part of the page it talks about,
+ *  drawn with this shop's own first item and add-ons when the menu has loaded.
+ *  sample: { product, category } from the menu, and its add-ons; hidden: "Don't show this again" is ticked. */
+export function howtoHtml(step, { hidden = false, sample = {}, minutes = 30 } = {}) {
+  const p = sample.product || { name: 'Iced latte', price: 7000, image: '' };
+  const cat = sample.category || '';
+  const extras = (sample.addons?.length ? sample.addons : [{ name: 'Extra shot', price: 3000 }, { name: 'Oat milk', price: 3500 }]).slice(0, 2);
+  const lineTotal = p.price * 2 + extras[0].price * 2;
+  const art = [
+    `<div class="howto-art">
+      <div class="howto-card"><div class="pic">${picture(p, cat)}<span class="count">2</span></div><b>${esc(p.name)}</b><span>${peso(p.price)}</span><i class="howto-tap"></i></div>
+      <div class="howto-views"><span class="on">${ICON.grid}</span><span>${ICON.list}</span></div>
+    </div>`,
+    `<div class="howto-art">
+      <div class="howto-line"><b>${esc(p.name)} <span>${peso(p.price + extras[0].price)} each</span></b><span class="howto-qty">− 2 +</span>
+        <span class="howto-chips">${extras.map((a, i) => `<span class="${i ? '' : 'on'}">${i ? '+' : '✓'} ${esc(a.name)} ${peso(a.price)}</span>`).join('')}</span></div>
+      <div class="howto-bar"><span>View your order · 2 items</span><b>${peso(lineTotal)}</b></div>
+    </div>`,
+    `<div class="howto-art">
+      <div class="howto-field"><span>Your name <i>(required)</i></span><div>Ana<i class="howto-caret"></i></div></div>
+      <div class="howto-send">${ICON.send}<span>Send order · ${peso(lineTotal)}</span></div>
+    </div>`,
+    `<div class="howto-art">
+      <div class="howto-status">${ICON.bell}<span>Order status</span><i>Ana · Waiting</i></div>
+      <div class="howto-steps"><span class="on">Sent</span><span>At the cashier</span><span>Paid</span></div>
+      <div class="howto-edit">${ICON.edit}Edit order</div>
+    </div>`,
+  ];
+  const steps = [
+    ['Pick what you’d like', 'Tap a drink or snack to add it, and tap it again for one more. The buttons at the top switch between photos and a list, or jump to a category.'],
+    ['Open “View your order”', 'The bar at the bottom shows what you picked. Tap it to add extras, change how many, and choose Dine-in or Take-out.'],
+    ['Send it to the cashier', 'Type your name so the cashier knows it’s yours, add a message if you like (“less ice”), then tap Send order.'],
+    ['Follow your order, then pay', 'The green Order status button at the top shows where your order is. While it says Waiting, you can still tap Edit order to change it. Then go to the counter, say your name and pay.'],
+  ];
+  const last = step === HOWTO_STEPS - 1, [title, text] = steps[step];
+  return `
+    <div class="c-howto-head"><span class="c-howto-step">How to order · ${step + 1} of ${HOWTO_STEPS}</span>
+      ${last ? '' : '<button class="link c-howto-skip" data-howto-skip>Skip</button>'}</div>
+    <div class="c-howto-body">
+      ${art[step]}
+      <h2 id="c-howto-title">${title}</h2>
+      <p>${text}</p>
+      ${last ? `<p class="c-howto-note">${ICON.clock}<span>You have ${minutes} minutes after scanning to order. If time runs out, scan the QR code again.</span></p>` : ''}
+    </div>
+    <div class="c-howto-foot">
+      <div class="c-howto-dots">${steps.map((_, i) => `<button data-howto-go="${i}" class="${i === step ? 'on' : ''}" aria-label="Step ${i + 1}: ${steps[i][0]}"${i === step ? ' aria-current="step"' : ''}></button>`).join('')}</div>
+      <div class="c-howto-nav">${step ? '<button class="btn soft lg" data-howto-prev>Back</button>' : ''}<button class="btn primary lg" data-howto-next>${last ? 'Start ordering' : 'Next'}</button></div>
+      <label class="c-howto-hide"><input type="checkbox" data-howto-hide ${hidden ? 'checked' : ''}><span>Don’t show this when I open the page. The <b>?</b> at the top opens it again.</span></label>
+    </div>`;
 }
